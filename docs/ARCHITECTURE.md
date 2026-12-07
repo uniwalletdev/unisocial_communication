@@ -1,0 +1,87 @@
+# Architecture & go-live notes
+
+## Shape
+
+```
+ Browser (back office, storefront)
+        │  HTTPS / JSON
+        ▼
+ ┌──────────────┐  enqueue (delayed)  ┌─────────┐   ┌──────────────────────┐
+ │  API (Fastify)│ ─────────────────▶ │  Redis  │ ◀─│ Worker (BullMQ)      │
+ │  auth, tenants│                    │ (queues)│   │  publish, metrics,   │
+ │  content, AI  │                    └─────────┘   │  autopilot           │
+ │  store, report│                                  └──────────┬───────────┘
+ └──────┬───────┘                                              │
+        │ Prisma                                               │ platform APIs
+        ▼                                                      ▼
+   PostgreSQL  ◀───────────────────────────────── Meta · TikTok · YouTube · LinkedIn · X
+```
+
+- **Multi-tenant:** every client-owned row carries `tenantId`; `tenantContext()` checks access on every route.
+  Platform `ADMIN` acts as owner and `STAFF` as manager on all clients; client users need a membership
+  (`OWNER`, `MANAGER`, `APPROVER`, `VIEWER`).
+- **Plans → modules:** `lib/plans.ts` maps plans to the modules a client may switch on; routes declare the module they need.
+- **Secrets:** social tokens and payment keys are AES-256-GCM encrypted at rest (`ENCRYPTION_KEY`) and never returned by the API.
+- **Audit log:** connects, approvals, publishes, payments and settings changes are recorded per client.
+
+## Scheduling (no external cron service needed)
+
+Scheduling is built in. When content is scheduled, a **delayed BullMQ job** is stored in Redis for the exact
+publish time, and the worker picks it up then. Failed posts retry with exponential backoff (5 attempts);
+permanent errors (bad media, revoked access) fail at once with a readable reason, and expired connections are
+flagged for the client to reconnect.
+
+The worker also registers recurring jobs itself:
+- hourly: pull post metrics from each platform
+- every 6 hours: autopilot tops up clients on `AUTOPILOT` with fresh, on-brand posts
+
+External "URL pinger" cron services (cron-job.org etc.) aren't needed. They only help on serverless-only
+hosting where no process runs continuously, which this design avoids.
+
+## Attribution: "which post made money"
+
+1. Scheduling a post that promotes a product creates a **tracked link** per platform (`/l/{code}`).
+2. The link redirects to the storefront with `?ref={code}`; views, WhatsApp clicks and checkouts carry the ref.
+3. WhatsApp messages are pre-filled with `Ref: {code}`; when the team records the sale with that code, it's credited.
+4. Online payments (on the merchant's own account) are confirmed by provider verification and the Paystack
+   webhook, then logged as `ORDER_PAID` events with their value.
+
+Instagram and TikTok captions can't hold clickable links, so they get "link in bio". Put the store link
+(or a custom tracked link from *Store & sales*) in the bio.
+
+## Going live with real platforms
+
+Each platform needs a developer app, and most need an **app review** before you can post for other people's
+accounts. Start these early; they take the longest.
+
+| Platform | App / product | Env vars | Notes |
+|---|---|---|---|
+| Facebook + Instagram | Meta app with Facebook Login for Business | `META_APP_ID`, `META_APP_SECRET` | Review for `pages_manage_posts`, `instagram_content_publish`; Instagram must be a Business/Creator account linked to a Page |
+| TikTok | Login Kit + Content Posting API | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` | Unaudited apps post as private only; verify the media domain for `PULL_FROM_URL` |
+| YouTube | Google Cloud OAuth client, YouTube Data API v3 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Upload quota is limited by default; request more when needed |
+| LinkedIn | Sign In with LinkedIn + Share on LinkedIn | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | Text/link posts today; company pages need Community Management API |
+| X | OAuth 2.0 app | `X_CLIENT_ID`, `X_CLIENT_SECRET` | Posting needs a paid API tier |
+
+Redirect URI for every app: `{API_PUBLIC_URL}/v1/oauth/{platform}/callback`, e.g. `https://api.example.com/v1/oauth/instagram/callback`.
+
+The platform adapters in `apps/api/src/modules/social/providers/` follow each platform's published API,
+but only the Sandbox adapter has been exercised end to end. Test each real adapter with a developer account
+before onboarding clients on it.
+
+## Deploying
+
+- **Postgres:** any managed Postgres 16 (Neon, Supabase, RDS…). Run `pnpm --filter @unisocial/api db:deploy` on release.
+- **Redis:** managed Redis (Upstash, Redis Cloud…). Must be persistent: it holds scheduled posts.
+- **API:** `pnpm --filter @unisocial/api build && node apps/api/dist/server.js`
+- **Worker:** same build, `node apps/api/dist/worker.js`. Must run continuously; add more instances to scale.
+- **Web:** `pnpm --filter @unisocial/web build && pnpm --filter @unisocial/web start` (or Vercel), with `NEXT_PUBLIC_API_URL` set.
+- Set `NODE_ENV=production`, strong `JWT_SECRET` / `ENCRYPTION_KEY`, `CORS_ORIGINS`, and the public URLs.
+  The Sandbox network is off in production unless `ENABLE_SANDBOX_PLATFORM=true`.
+
+## Next steps worth building
+
+- Media library with uploads to S3/R2 (today posts take media URLs)
+- Image/video upload for LinkedIn and X posts
+- WhatsApp Business (Cloud API) inbox, so chats and orders are captured automatically
+- Platform billing for your clients' subscriptions (Stripe / Paystack subscriptions)
+- Invite emails and password reset

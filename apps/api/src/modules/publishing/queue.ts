@@ -1,4 +1,5 @@
 import { Queue } from "bullmq";
+import type { Redis } from "ioredis";
 import { createRedis } from "../../lib/redis.js";
 
 export const PUBLISH_QUEUE = "publish";
@@ -13,14 +14,21 @@ export const PUBLISH_JOB_OPTS = {
 
 let publishQueue: Queue | undefined;
 let maintenanceQueue: Queue | undefined;
+// BullMQ never closes a connection it was handed, so we track and close them ourselves.
+const connections: Redis[] = [];
+const connect = () => {
+  const c = createRedis();
+  connections.push(c);
+  return c;
+};
 
 export function getPublishQueue() {
-  publishQueue ??= new Queue(PUBLISH_QUEUE, { connection: createRedis() });
+  publishQueue ??= new Queue(PUBLISH_QUEUE, { connection: connect() });
   return publishQueue;
 }
 
 export function getMaintenanceQueue() {
-  maintenanceQueue ??= new Queue(MAINTENANCE_QUEUE, { connection: createRedis() });
+  maintenanceQueue ??= new Queue(MAINTENANCE_QUEUE, { connection: connect() });
   return maintenanceQueue;
 }
 
@@ -43,5 +51,6 @@ export async function dequeuePublish(publishJobId: string) {
 
 export async function closeQueues() {
   await Promise.all([publishQueue?.close(), maintenanceQueue?.close()]);
+  await Promise.all(connections.splice(0).map((c) => c.quit().catch(() => c.disconnect())));
   publishQueue = maintenanceQueue = undefined;
 }
