@@ -1,0 +1,8 @@
+packages:
+  - "apps/*"
+onlyBuiltDependencies:
+  - "@prisma/engines"
+  - prisma
+  - esbuild
+  - sharp
+  - msgpackr-extract

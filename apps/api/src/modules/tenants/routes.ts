@@ -1,0 +1,204 @@
+import bcrypt from "bcryptjs";
+import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import { z } from "zod";
+import { AutopilotLevel, Plan, ServiceModule, TenantRole, TenantStatus } from "../../generated/prisma/enums.js";
+import { audit } from "../../lib/audit.js";
+import { badRequest, conflict, forbidden } from "../../lib/errors.js";
+import { allowedModules } from "../../lib/plans.js";
+import { prisma } from "../../lib/prisma.js";
+import { slugify } from "../../lib/slug.js";
+import { shortCode } from "../../lib/crypto.js";
+import { isPlatformStaff, tenantContext } from "../../plugins/auth.js";
+
+const TenantParams = z.object({ tenantId: z.string() });
+const Phone = z.string().regex(/^\d{7,15}$/, "Use international format digits only, e.g. 2348012345678");
+
+const BrandInput = z.object({
+  description: z.string().max(2000).optional(),
+  audience: z.string().max(1000).optional(),
+  toneOfVoice: z.string().max(300).optional(),
+  primaryColor: z.string().max(20).optional(),
+  secondaryColor: z.string().max(20).optional(),
+  logoUrl: z.string().url().optional(),
+  keywords: z.array(z.string()).max(50).optional(),
+  bannedWords: z.array(z.string()).max(100).optional(),
+  hashtags: z.array(z.string()).max(50).optional(),
+  postingTimes: z.record(z.string(), z.array(z.string().regex(/^\d{2}:\d{2}$/))).optional(),
+});
+
+const CreateTenant = z.object({
+  name: z.string().min(2).max(120),
+  slug: z.string().regex(/^[a-z0-9-]{3,48}$/).optional(),
+  industry: z.string().max(80).optional(),
+  country: z.string().length(2).optional(),
+  currency: z.string().length(3).default("USD"),
+  timezone: z.string().default("UTC"),
+  plan: z.enum(Plan).default("STARTER"),
+  autopilotLevel: z.enum(AutopilotLevel).default("ASSISTED"),
+  modules: z.array(z.enum(ServiceModule)).optional(),
+  whatsappNumber: Phone.optional(),
+  brand: BrandInput.optional(),
+  owner: z.object({ email: z.email(), name: z.string().min(1), password: z.string().min(8) }).optional(),
+});
+
+const UpdateTenant = z.object({
+  name: z.string().min(2).max(120).optional(),
+  industry: z.string().max(80).nullable().optional(),
+  country: z.string().length(2).nullable().optional(),
+  currency: z.string().length(3).optional(),
+  timezone: z.string().optional(),
+  status: z.enum(TenantStatus).optional(),
+  plan: z.enum(Plan).optional(),
+  autopilotLevel: z.enum(AutopilotLevel).optional(),
+  modules: z.array(z.enum(ServiceModule)).optional(),
+  whatsappNumber: Phone.nullable().optional(),
+});
+
+async function uniqueSlug(base: string) {
+  let slug = slugify(base);
+  while (await prisma.tenant.findUnique({ where: { slug } })) slug = `${slugify(base).slice(0, 40)}-${shortCode(4).toLowerCase()}`;
+  return slug;
+}
+
+export const tenantRoutes: FastifyPluginAsyncZod = async (app) => {
+  app.addHook("preHandler", app.authenticate);
+
+  app.get("/v1/tenants", async (req) => {
+    const where = isPlatformStaff(req.user) ? {} : { memberships: { some: { userId: req.user.sub } } };
+    const tenants = await prisma.tenant.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      include: {
+        _count: { select: { socialAccounts: true, contentItems: true, products: true } },
+        socialAccounts: { select: { platform: true, status: true } },
+      },
+    });
+    return tenants;
+  });
+
+  /** Onboard a new client. Platform staff only. */
+  app.post("/v1/tenants", { schema: { body: CreateTenant } }, async (req) => {
+    if (!isPlatformStaff(req.user)) throw forbidden("Only platform staff can onboard clients");
+    const b = req.body;
+    if (b.slug && (await prisma.tenant.findUnique({ where: { slug: b.slug } }))) throw conflict("Slug already taken");
+    const tenant = await prisma.$transaction(async (tx) => {
+      const t = await tx.tenant.create({
+        data: {
+          name: b.name,
+          slug: b.slug ?? (await uniqueSlug(b.name)),
+          industry: b.industry, country: b.country, currency: b.currency.toUpperCase(), timezone: b.timezone,
+          plan: b.plan, autopilotLevel: b.autopilotLevel, modules: allowedModules(b.plan, b.modules),
+          whatsappNumber: b.whatsappNumber,
+          brand: { create: { ...b.brand, postingTimes: b.brand?.postingTimes } },
+        },
+      });
+      if (b.owner) {
+        const email = b.owner.email.toLowerCase();
+        const user = (await tx.user.findUnique({ where: { email } })) ??
+          (await tx.user.create({ data: { email, name: b.owner.name, passwordHash: await bcrypt.hash(b.owner.password, 12) } }));
+        await tx.membership.create({ data: { userId: user.id, tenantId: t.id, role: "OWNER" } });
+      }
+      return t;
+    });
+    await audit({ action: "tenant.create", tenantId: tenant.id, userId: req.user.sub, entity: "Tenant", entityId: tenant.id });
+    return tenant;
+  });
+
+  app.get("/v1/tenants/:tenantId", { schema: { params: TenantParams } }, async (req) => {
+    const { tenant, role } = await tenantContext(req, req.params.tenantId);
+    const [brand, counts] = await Promise.all([
+      prisma.brandProfile.findUnique({ where: { tenantId: tenant.id } }),
+      prisma.tenant.findUnique({
+        where: { id: tenant.id },
+        select: { _count: { select: { socialAccounts: true, contentItems: true, products: true, orders: true } } },
+      }),
+    ]);
+    return { ...tenant, brand, counts: counts?._count, myRole: role };
+  });
+
+  app.patch("/v1/tenants/:tenantId", { schema: { params: TenantParams, body: UpdateTenant } }, async (req) => {
+    const ctx = await tenantContext(req, req.params.tenantId, { minRole: "OWNER" });
+    const b = req.body;
+    if ((b.plan || b.status) && !isPlatformStaff(req.user)) throw forbidden("Plan and status are managed by the platform team");
+    const plan = b.plan ?? ctx.tenant.plan;
+    let modules = b.modules ?? (b.plan ? allowedModules(plan, ctx.tenant.modules) : undefined);
+    if (b.modules) {
+      modules = allowedModules(plan, b.modules);
+      const blocked = b.modules.filter((m) => !modules!.includes(m));
+      if (blocked.length) throw badRequest(`Plan ${plan} does not include: ${blocked.join(", ")}`);
+    }
+    if (b.autopilotLevel === "AUTOPILOT" && !(modules ?? ctx.tenant.modules).includes("CREATE")) {
+      throw badRequest("Autopilot needs the CREATE module");
+    }
+    const tenant = await prisma.tenant.update({
+      where: { id: ctx.tenant.id },
+      data: { ...b, currency: b.currency?.toUpperCase(), modules },
+    });
+    await audit({ action: "tenant.update", tenantId: tenant.id, userId: ctx.userId, entity: "Tenant", entityId: tenant.id, data: b });
+    return tenant;
+  });
+
+  app.put("/v1/tenants/:tenantId/brand", { schema: { params: TenantParams, body: BrandInput } }, async (req) => {
+    const ctx = await tenantContext(req, req.params.tenantId, { minRole: "MANAGER" });
+    const brand = await prisma.brandProfile.upsert({
+      where: { tenantId: ctx.tenant.id },
+      create: { tenantId: ctx.tenant.id, ...req.body },
+      update: req.body,
+    });
+    await audit({ action: "brand.update", tenantId: ctx.tenant.id, userId: ctx.userId, entity: "BrandProfile", entityId: brand.id });
+    return brand;
+  });
+
+  app.get("/v1/tenants/:tenantId/members", { schema: { params: TenantParams } }, async (req) => {
+    const ctx = await tenantContext(req, req.params.tenantId);
+    const members = await prisma.membership.findMany({
+      where: { tenantId: ctx.tenant.id },
+      include: { user: { select: { id: true, email: true, name: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+    return members.map((m) => ({ id: m.id, role: m.role, user: m.user, createdAt: m.createdAt }));
+  });
+
+  /** Add a client-side user (owner, approver, viewer...). Creates the login if needed. */
+  app.post("/v1/tenants/:tenantId/members", {
+    schema: {
+      params: TenantParams,
+      body: z.object({ email: z.email(), name: z.string().min(1), role: z.enum(TenantRole), password: z.string().min(8).optional() }),
+    },
+  }, async (req) => {
+    const ctx = await tenantContext(req, req.params.tenantId, { minRole: "OWNER" });
+    const email = req.body.email.toLowerCase();
+    let user = await prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      if (!req.body.password) throw badRequest("password is required for a new user");
+      user = await prisma.user.create({ data: { email, name: req.body.name, passwordHash: await bcrypt.hash(req.body.password, 12) } });
+    }
+    const m = await prisma.membership.upsert({
+      where: { userId_tenantId: { userId: user.id, tenantId: ctx.tenant.id } },
+      create: { userId: user.id, tenantId: ctx.tenant.id, role: req.body.role },
+      update: { role: req.body.role },
+    });
+    await audit({ action: "member.upsert", tenantId: ctx.tenant.id, userId: ctx.userId, entity: "Membership", entityId: m.id, data: { email, role: m.role } });
+    return { id: m.id, role: m.role, user: { id: user.id, email: user.email, name: user.name } };
+  });
+
+  app.delete("/v1/tenants/:tenantId/members/:memberId", {
+    schema: { params: TenantParams.extend({ memberId: z.string() }) },
+  }, async (req, reply) => {
+    const ctx = await tenantContext(req, req.params.tenantId, { minRole: "OWNER" });
+    await prisma.membership.deleteMany({ where: { id: req.params.memberId, tenantId: ctx.tenant.id } });
+    return reply.status(204).send();
+  });
+
+  app.get("/v1/tenants/:tenantId/audit", {
+    schema: { params: TenantParams, querystring: z.object({ limit: z.coerce.number().min(1).max(200).default(50) }) },
+  }, async (req) => {
+    const ctx = await tenantContext(req, req.params.tenantId, { minRole: "MANAGER" });
+    return prisma.auditLog.findMany({
+      where: { tenantId: ctx.tenant.id },
+      orderBy: { createdAt: "desc" },
+      take: req.query.limit,
+      include: { user: { select: { name: true, email: true } } },
+    });
+  });
+};

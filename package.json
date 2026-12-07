@@ -1,0 +1,15 @@
+{
+  "name": "unisocial",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "dev:api": "pnpm --filter @unisocial/api dev",
+    "dev:worker": "pnpm --filter @unisocial/api worker",
+    "dev:web": "pnpm --filter @unisocial/web dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "db:migrate": "pnpm --filter @unisocial/api db:migrate",
+    "db:seed": "pnpm --filter @unisocial/api db:seed"
+  }
+}

@@ -1,0 +1,467 @@
+// UniSocial back office – data model
+//
+// Hierarchy: Platform (you) → Tenants (clients) → Brand, Social accounts,
+// Content, Publish jobs, Products, Orders, Tracking events.
+// Every tenant-owned row carries tenantId so data stays isolated.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Identity & access ─────────────────────────
+
+enum PlatformRole {
+  ADMIN // full access to every tenant + platform settings
+  STAFF // account / content managers working across assigned or all tenants
+  NONE  // client-side users; access only through memberships
+}
+
+enum TenantRole {
+  OWNER    // client owner: billing, settings, everything
+  MANAGER  // manage content, accounts, products
+  APPROVER // approve / reject content
+  VIEWER   // read-only dashboards
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  name         String
+  passwordHash String
+  platformRole PlatformRole @default(NONE)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  memberships Membership[]
+  auditLogs   AuditLog[]
+}
+
+model Membership {
+  id        String     @id @default(cuid())
+  userId    String
+  tenantId  String
+  role      TenantRole
+  createdAt DateTime   @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tenantId])
+}
+
+// ───────────────────────── Tenants (clients) ─────────────────────────
+
+enum TenantStatus {
+  ONBOARDING
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum Plan {
+  STARTER // publish + report
+  GROWTH  // + create (AI) + sell
+  PRO     // + grow (autopilot, insights)
+  AGENCY  // everything, many brands
+}
+
+enum AutopilotLevel {
+  MANUAL    // client makes content; platform publishes & reports
+  ASSISTED  // platform drafts; client approves before posting
+  AUTOPILOT // platform plans, creates and posts within brand rules
+}
+
+enum ServiceModule {
+  PUBLISH
+  CREATE
+  GROW
+  SELL
+  REPORT
+}
+
+model Tenant {
+  id             String          @id @default(cuid())
+  name           String
+  slug           String          @unique // used for storefront URLs: /s/{slug}
+  industry       String?
+  country        String?
+  currency       String          @default("USD")
+  timezone       String          @default("UTC")
+  status         TenantStatus    @default(ONBOARDING)
+  plan           Plan            @default(STARTER)
+  autopilotLevel AutopilotLevel  @default(ASSISTED)
+  modules        ServiceModule[] @default([PUBLISH, REPORT])
+  whatsappNumber String? // E.164 without '+', e.g. 2348012345678
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  memberships     Membership[]
+  brand           BrandProfile?
+  socialAccounts  SocialAccount[]
+  contentItems    ContentItem[]
+  publishJobs     PublishJob[]
+  campaigns       Campaign[]
+  products        Product[]
+  orders          Order[]
+  paymentAccounts PaymentAccount[]
+  links           TrackedLink[]
+  events          TrackingEvent[]
+  auditLogs       AuditLog[]
+}
+
+model BrandProfile {
+  id             String   @id @default(cuid())
+  tenantId       String   @unique
+  description    String?
+  audience       String?
+  toneOfVoice    String? // e.g. "warm, playful, confident"
+  primaryColor   String?
+  secondaryColor String?
+  logoUrl        String?
+  keywords       String[] @default([])
+  bannedWords    String[] @default([])
+  hashtags       String[] @default([])
+  postingTimes   Json? // { "INSTAGRAM": ["09:00","18:30"], ... }
+  updatedAt      DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// ───────────────────────── Social connections ─────────────────────────
+
+enum SocialPlatform {
+  FACEBOOK
+  INSTAGRAM
+  TIKTOK
+  YOUTUBE
+  LINKEDIN
+  X
+  SANDBOX // simulated network for development, demos and tests
+}
+
+enum ConnectionStatus {
+  CONNECTED
+  EXPIRED // token expired and refresh failed – client must reconnect
+  REVOKED
+  ERROR
+}
+
+model SocialAccount {
+  id                String           @id @default(cuid())
+  tenantId          String
+  platform          SocialPlatform
+  externalId        String // page id, ig user id, channel id, open_id ...
+  handle            String
+  displayName       String?
+  avatarUrl         String?
+  // tokens are AES-256-GCM encrypted at rest (see lib/crypto.ts)
+  accessTokenEnc    String
+  refreshTokenEnc   String?
+  tokenExpiresAt    DateTime?
+  scopes            String[]         @default([])
+  status            ConnectionStatus @default(CONNECTED)
+  lastError         String?
+  metadata          Json? // platform-specific extras (e.g. linked IG account of a page)
+  connectedAt       DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publishJobs PublishJob[]
+
+  @@unique([tenantId, platform, externalId])
+}
+
+// Short-lived OAuth "state" so callbacks can be matched to a tenant safely.
+model OAuthState {
+  id        String         @id @default(cuid())
+  state     String         @unique
+  tenantId  String
+  userId    String
+  platform  SocialPlatform
+  codeVerifier String? // PKCE (X, TikTok)
+  redirectTo String?
+  expiresAt DateTime
+  createdAt DateTime       @default(now())
+}
+
+// ───────────────────────── Content pipeline ─────────────────────────
+
+enum ContentType {
+  POST
+  CAROUSEL
+  REEL
+  STORY
+  VIDEO
+}
+
+enum ContentStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  PARTIALLY_PUBLISHED
+  FAILED
+}
+
+enum ContentSource {
+  MANUAL
+  AI
+}
+
+model Campaign {
+  id        String    @id @default(cuid())
+  tenantId  String
+  name      String
+  goal      String // traffic | sales | followers | awareness
+  startsAt  DateTime?
+  endsAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  contentItems ContentItem[]
+}
+
+model ContentItem {
+  id           String        @id @default(cuid())
+  tenantId     String
+  campaignId   String?
+  productId    String? // product this post promotes – drives the tracked link
+  type         ContentType   @default(POST)
+  title        String
+  caption      String // base caption; variants may override per platform
+  hashtags     String[]      @default([])
+  mediaUrls    String[]      @default([])
+  reelScript   String? // for AI-planned reels: hook, scenes, CTA
+  status       ContentStatus @default(DRAFT)
+  source       ContentSource @default(MANUAL)
+  rejectReason String?
+  createdById  String?
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  campaign    Campaign?        @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  product     Product?         @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variants    ContentVariant[]
+  publishJobs PublishJob[]
+  links       TrackedLink[]
+
+  @@index([tenantId, status])
+}
+
+// Per-platform version of a content item (caption length, hashtags, format).
+model ContentVariant {
+  id            String         @id @default(cuid())
+  contentItemId String
+  platform      SocialPlatform
+  caption       String
+  hashtags      String[]       @default([])
+
+  contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+
+  @@unique([contentItemId, platform])
+}
+
+enum PublishStatus {
+  QUEUED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+  CANCELLED
+}
+
+model PublishJob {
+  id              String        @id @default(cuid())
+  tenantId        String
+  contentItemId   String
+  socialAccountId String
+  scheduledAt     DateTime
+  status          PublishStatus @default(QUEUED)
+  attempts        Int           @default(0)
+  externalPostId  String?
+  externalUrl     String?
+  error           String?
+  publishedAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  contentItem   ContentItem   @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+  socialAccount SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  metrics       PostMetric[]
+
+  @@unique([contentItemId, socialAccountId])
+  @@index([status, scheduledAt])
+}
+
+// Snapshot of platform-reported performance for a published post.
+model PostMetric {
+  id           String   @id @default(cuid())
+  publishJobId String
+  impressions  Int      @default(0)
+  reach        Int      @default(0)
+  likes        Int      @default(0)
+  comments     Int      @default(0)
+  shares       Int      @default(0)
+  saves        Int      @default(0)
+  videoViews   Int      @default(0)
+  capturedAt   DateTime @default(now())
+
+  publishJob PublishJob @relation(fields: [publishJobId], references: [id], onDelete: Cascade)
+}
+
+// ───────────────────────── Sell: products, links, payments ─────────────────────────
+
+model Product {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  priceMinor  Int // price in minor units (kobo, cents, pence)
+  currency    String
+  imageUrls   String[] @default([])
+  active      Boolean  @default(true)
+  // Optional external checkout (merchant's own Paystack / Stripe payment link)
+  externalCheckoutUrl String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  contentItems ContentItem[]
+  orders       Order[]
+  links        TrackedLink[]
+}
+
+enum PaymentProvider {
+  PAYSTACK
+  STRIPE
+  FLUTTERWAVE
+}
+
+// Merchant's OWN payment account – money goes straight to the client,
+// the platform never holds funds.
+model PaymentAccount {
+  id           String          @id @default(cuid())
+  tenantId     String
+  provider     PaymentProvider
+  secretKeyEnc String // encrypted
+  publicKey    String?
+  active       Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, provider])
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum OrderChannel {
+  CHECKOUT // paid on the platform
+  WHATSAPP // closed in chat, recorded by the team
+  DM
+  OTHER
+}
+
+model Order {
+  id              String           @id @default(cuid())
+  tenantId        String
+  productId       String?
+  linkId          String? // attribution: which tracked link (→ post → platform)
+  channel         OrderChannel     @default(CHECKOUT)
+  status          OrderStatus      @default(PENDING)
+  quantity        Int              @default(1)
+  amountMinor     Int
+  currency        String
+  customerName    String?
+  customerEmail   String?
+  customerPhone   String?
+  provider        PaymentProvider?
+  providerRef     String?          @unique
+  paidAt          DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  link    TrackedLink? @relation(fields: [linkId], references: [id], onDelete: SetNull)
+}
+
+// Short link placed in posts: /l/{code} → storefront product, with attribution.
+model TrackedLink {
+  id            String          @id @default(cuid())
+  tenantId      String
+  code          String          @unique
+  productId     String?
+  contentItemId String?
+  platform      SocialPlatform?
+  destination   String? // custom URL; default is the storefront product page
+  createdAt     DateTime        @default(now())
+
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product     Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  contentItem ContentItem?    @relation(fields: [contentItemId], references: [id], onDelete: SetNull)
+  events      TrackingEvent[]
+  orders      Order[]
+}
+
+enum TrackingEventType {
+  LINK_CLICK
+  STORE_VIEW
+  PRODUCT_VIEW
+  WHATSAPP_CLICK
+  CHECKOUT_START
+  ORDER_PAID
+}
+
+model TrackingEvent {
+  id         String            @id @default(cuid())
+  tenantId   String
+  type       TrackingEventType
+  linkId     String?
+  productId  String?
+  orderId    String?
+  valueMinor Int?
+  userAgent  String?
+  referrer   String?
+  createdAt  DateTime          @default(now())
+
+  tenant Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  link   TrackedLink? @relation(fields: [linkId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, type, createdAt])
+}
+
+// ───────────────────────── Audit ─────────────────────────
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String?
+  userId    String?
+  action    String // e.g. "content.approve", "social.connect"
+  entity    String?
+  entityId  String?
+  data      Json?
+  createdAt DateTime @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+}
