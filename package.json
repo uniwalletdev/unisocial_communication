@@ -11,5 +11,8 @@
     "typecheck": "pnpm -r typecheck",
     "db:migrate": "pnpm --filter @unisocial/api db:migrate",
     "db:seed": "pnpm --filter @unisocial/api db:seed"
+  },
+  "engines": {
+    "node": ">=22.12"
   }
 }

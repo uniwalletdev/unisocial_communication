@@ -1,4 +1,6 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+const raw = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").trim().replace(/\/+$/, "");
+/** Accepts "api.example.com" or a full URL. Set NEXT_PUBLIC_API_URL before building (it's baked in at build time). */
+export const API_URL = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public details?: unknown) {
@@ -18,11 +20,21 @@ export async function api<T = any>(path: string, init: { method?: string; body?:
   if (init.body !== undefined) headers["Content-Type"] = "application/json";
   const token = auth.get();
   if (token && !init.public) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${API_URL}${path}`, {
-    method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
-    headers,
-    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
+      headers,
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+    });
+  } catch {
+    // Network failure or CORS rejection – the browser hides which, so name both.
+    const pageIsHttps = typeof window !== "undefined" && window.location.protocol === "https:";
+    const hint = API_URL.includes("localhost") && pageIsHttps
+      ? "NEXT_PUBLIC_API_URL isn't set for this deployment – set it to your API's public URL and redeploy."
+      : "Check the API is running, and that its CORS_ORIGINS includes this site's address.";
+    throw new ApiError(0, `Can't reach the API at ${API_URL}. ${hint}`);
+  }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

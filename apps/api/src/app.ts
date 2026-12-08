@@ -17,6 +17,18 @@ import { socialRoutes } from "./modules/social/routes.js";
 import { tenantRoutes } from "./modules/tenants/routes.js";
 import authPlugin from "./plugins/auth.js";
 
+/**
+ * CORS_ORIGINS is a comma-separated list. Entries may use a wildcard, e.g.
+ * "https://*.vercel.app" to allow Vercel preview deployments. Trailing slashes are ignored.
+ */
+export function corsOrigins(list: string): (string | RegExp)[] {
+  return list
+    .split(",")
+    .map((s) => s.trim().replace(/\/+$/, ""))
+    .filter(Boolean)
+    .map((o) => (o.includes("*") ? new RegExp(`^${o.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[a-z0-9-]+")}$`, "i") : o));
+}
+
 export async function buildApp(opts: { logger?: boolean } = {}) {
   const app = Fastify({
     logger: opts.logger ?? (config.NODE_ENV === "development" ? { transport: undefined, level: "info" } : config.NODE_ENV === "production"),
@@ -27,7 +39,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   app.setSerializerCompiler(serializerCompiler);
 
   await app.register(helmet, { contentSecurityPolicy: false });
-  await app.register(cors, { origin: config.CORS_ORIGINS.split(",").map((s) => s.trim()), credentials: true });
+  await app.register(cors, { origin: corsOrigins(config.CORS_ORIGINS), credentials: true });
   await app.register(rateLimit, { max: 300, timeWindow: "1 minute" });
   await app.register(authPlugin);
 

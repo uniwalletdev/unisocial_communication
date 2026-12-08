@@ -6,13 +6,21 @@ const bool = z
   .optional()
   .transform((v) => v === "true" || v === "1");
 
+/** Accept "api.example.com" or "https://api.example.com/" – store as "https://api.example.com". */
+export const PublicUrl = (fallback: string) =>
+  z
+    .string()
+    .default(fallback)
+    .transform((v) => (/^https?:\/\//i.test(v.trim()) ? v.trim() : `https://${v.trim()}`).replace(/\/+$/, ""))
+    .pipe(z.url());
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(4000),
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().default("redis://localhost:6379"),
-  API_PUBLIC_URL: z.string().url().default("http://localhost:4000"),
-  WEB_PUBLIC_URL: z.string().url().default("http://localhost:3000"),
+  API_PUBLIC_URL: PublicUrl("http://localhost:4000"),
+  WEB_PUBLIC_URL: PublicUrl("http://localhost:3000"),
   CORS_ORIGINS: z.string().default("http://localhost:3000"),
   JWT_SECRET: z.string().min(16),
   ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i, "ENCRYPTION_KEY must be 32 bytes hex"),
@@ -32,7 +40,11 @@ const EnvSchema = z.object({
 
 const parsed = EnvSchema.safeParse(process.env);
 if (!parsed.success) {
-  console.error("Invalid environment configuration:", z.prettifyError(parsed.error));
+  console.error(
+    "\nInvalid environment configuration – the service can't start.\n" +
+      "Set these variables on EVERY service that runs this code (API and worker):\n\n" +
+      z.prettifyError(parsed.error) + "\n",
+  );
   process.exit(1);
 }
 

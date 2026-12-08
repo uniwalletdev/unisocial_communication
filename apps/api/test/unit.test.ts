@@ -37,3 +37,24 @@ describe("crypto", () => {
     expect(() => decrypt(parts.join(":"))).toThrow();
   });
 });
+
+describe("deployment config", () => {
+  it("allows exact and wildcard CORS origins, ignoring trailing slashes", async () => {
+    const { corsOrigins } = await import("../src/app.js");
+    const [exact, wildcard] = corsOrigins("https://app.example.com/, https://*.vercel.app");
+    expect(exact).toBe("https://app.example.com");
+    expect(wildcard).toBeInstanceOf(RegExp);
+    expect((wildcard as RegExp).test("https://unisocial-git-main-team.vercel.app")).toBe(true);
+    expect((wildcard as RegExp).test("https://evil.com/.vercel.app")).toBe(false);
+    expect((wildcard as RegExp).test("https://a.b.vercel.app")).toBe(false);
+  });
+
+  it("normalises public URLs missing a scheme or with a trailing slash", async () => {
+    const { PublicUrl } = await import("../src/config.js");
+    const schema = PublicUrl("http://localhost:4000");
+    expect(schema.parse("myapi.up.railway.app/")).toBe("https://myapi.up.railway.app");
+    expect(schema.parse("https://app.example.com//")).toBe("https://app.example.com");
+    expect(schema.parse(undefined)).toBe("http://localhost:4000");
+    expect(() => schema.parse("not a url at all")).toThrow();
+  });
+});

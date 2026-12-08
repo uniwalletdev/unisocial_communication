@@ -76,6 +76,10 @@ before onboarding clients on it.
 - **Worker:** same build, `node apps/api/dist/worker.js`. Must run continuously; add more instances to scale.
 - **Web:** `pnpm --filter @unisocial/web build && pnpm --filter @unisocial/web start` (or Vercel), with `NEXT_PUBLIC_API_URL` set.
 - Set `NODE_ENV=production`, strong `JWT_SECRET` / `ENCRYPTION_KEY`, `CORS_ORIGINS`, and the public URLs.
+  **The API and the worker need the same variables** – a service missing any of them stops at start-up and logs which ones.
+- `CORS_ORIGINS` takes a comma-separated list and wildcards, e.g. `https://app.example.com,https://*.vercel.app`
+  so Vercel preview deployments can reach the API.
+- `NEXT_PUBLIC_API_URL` is baked into the web build: after setting or changing it on Vercel, redeploy.
   The Sandbox network is off in production unless `ENABLE_SANDBOX_PLATFORM=true`.
 
 ## Next steps worth building
