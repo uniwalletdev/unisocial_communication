@@ -27,6 +27,11 @@ const EnvSchema = z.object({
   AI_MODEL: z.string().default("claude-opus-5-5"),
   META_APP_ID: z.string().optional(),
   META_APP_SECRET: z.string().optional(),
+  /** Instagram-Login apps sign Instagram webhooks with their own "Instagram app secret". */
+  INSTAGRAM_APP_SECRET: z.string().optional(),
+  /** Any long random string; typed into Meta's webhook setup so Meta can prove it's talking to us. */
+  META_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
+  META_GRAPH_VERSION: z.string().default("v21.0"),
   TIKTOK_CLIENT_KEY: z.string().optional(),
   TIKTOK_CLIENT_SECRET: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),

@@ -14,6 +14,8 @@ export default defineConfig({
       JWT_SECRET: "test-secret-test-secret-test-secret",
       ENCRYPTION_KEY: "a".repeat(64),
       ENABLE_SANDBOX_PLATFORM: "true",
+      META_APP_SECRET: "test-meta-app-secret",
+      META_WEBHOOK_VERIFY_TOKEN: "test-verify-token",
     },
   },
 });

@@ -7,7 +7,8 @@ import { decrypt } from "../../lib/crypto.js";
 import { badRequest, notFound } from "../../lib/errors.js";
 import { formatMoney } from "../../lib/money.js";
 import { prisma } from "../../lib/prisma.js";
-import { fullDates, orderMessage, priceLabel, productOptions, storeSettings, todayIn, addDays, dayStart, unitPrice, type OrderLine } from "./menu.js";
+import { fullDates, orderMessage, priceLabel, productOptions, storeSettings, todayIn, addDays, unitPrice } from "./menu.js";
+import { placeOrder } from "./orders.js";
 import { createCheckout } from "./payments.js";
 import { markOrderPaid, orderRef, reconcileOrder, whatsappUrl } from "./service.js";
 
@@ -179,41 +180,11 @@ export const publicRoutes: FastifyPluginAsyncZod = async (app) => {
     const t = await storeBySlug(req.params.slug);
     if (!t.whatsappNumber) throw badRequest("This store doesn't take WhatsApp orders");
     const b = req.body;
-    const settings = storeSettings(t.storeSettings);
-
-    const products = await prisma.product.findMany({ where: { tenantId: t.id, active: true, id: { in: b.items.map((i) => i.productId) } } });
-    const lines: OrderLine[] = b.items.map((i) => {
-      const product = products.find((p) => p.id === i.productId);
-      if (!product) throw badRequest("Something in your basket is no longer available – please refresh the menu");
-      const price = unitPrice(product, i.option);
-      if (!price) throw badRequest(`Choose a size for ${product.name}`);
-      return { productId: product.id, name: product.name, option: price.option?.label ?? null, quantity: i.quantity, unitMinor: price.unitMinor };
-    });
-    const totalMinor = lines.reduce((sum, l) => sum + l.unitMinor * l.quantity, 0);
-    if (settings.minOrderMinor && totalMinor < settings.minOrderMinor) throw badRequest(`The minimum order is ${formatMoney(settings.minOrderMinor, t.currency)}`);
-
-    if (settings.askEventDetails) {
-      if (!b.eventDate) throw badRequest("Choose the date you need the food");
-      if (!b.fulfilment) throw badRequest("Choose delivery or collection");
-      if (b.fulfilment === "DELIVERY" && !b.postcode) throw badRequest("Add the delivery postcode");
-    }
-    if (b.eventDate) {
-      const earliest = addDays(todayIn(t.timezone), settings.minNoticeDays);
-      if (b.eventDate < earliest) throw badRequest(settings.minNoticeDays ? `Orders need at least ${settings.minNoticeDays} days' notice – the earliest date is ${earliest}` : "That date has passed");
-      if ((await fullDates(t.id, settings, b.eventDate, 1)).includes(b.eventDate)) throw badRequest("That date is fully booked – please choose another");
-    }
-
     const link = await linkByRef(t.id, b.ref);
-    const currency = products[0]?.currency ?? t.currency;
-    const order = await prisma.order.create({
-      data: {
-        tenantId: t.id, linkId: link?.id, channel: "WHATSAPP", status: "PENDING", stage: "NEW",
-        productId: lines.length === 1 ? lines[0]!.productId : null,
-        quantity: lines.reduce((n, l) => n + l.quantity, 0), items: lines, amountMinor: totalMinor, currency,
-        customerName: b.customer.name, customerPhone: b.customer.phone, customerEmail: b.customer.email,
-        eventDate: b.eventDate ? dayStart(b.eventDate) : null, guests: b.guests, fulfilment: b.fulfilment,
-        postcode: b.postcode?.toUpperCase(), notes: [b.notes, b.source && !link ? `Source: ${b.source}` : null].filter(Boolean).join("\n") || null,
-      },
+    const { order, lines, totalMinor, currency } = await placeOrder(t, {
+      items: b.items, customer: b.customer, eventDate: b.eventDate, guests: b.guests, fulfilment: b.fulfilment,
+      postcode: b.postcode, channel: "WHATSAPP", linkId: link?.id,
+      notes: [b.notes, b.source && !link ? `Source: ${b.source}` : null].filter(Boolean).join("\n") || null,
     });
     await prisma.trackingEvent.create({ data: { tenantId: t.id, type: "WHATSAPP_CLICK", orderId: order.id, linkId: link?.id, productId: order.productId, ...ua(req) } });
 

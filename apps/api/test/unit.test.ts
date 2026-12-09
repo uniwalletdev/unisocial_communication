@@ -1,3 +1,4 @@
+import { parseDay } from "../src/modules/chat/bot.js";
 import { describe, expect, it } from "vitest";
 import { composeCaption } from "../src/modules/social/platform-rules.js";
 import { zonedTime } from "../src/modules/ai/service.js";
@@ -57,4 +58,14 @@ describe("deployment config", () => {
     expect(schema.parse(undefined)).toBe("http://localhost:4000");
     expect(() => schema.parse("not a url at all")).toThrow();
   });
+});
+
+describe("chat assistant reads dates the way UK customers type them", () => {
+  const today = "2026-12-09";
+  it.each([
+    ["24/12", "2026-12-24"], ["24/12/2026", "2026-12-24"], ["24.12.26", "2026-12-24"], ["24 Dec", "2026-12-24"],
+    ["24th December", "2026-12-24"], ["Saturday 2nd January", "2027-01-02"], ["December 24th, 2026", "2026-12-24"],
+    ["2027-03-01", "2027-03-01"], ["5/1", "2027-01-05"], ["tomorrow", "2026-12-10"],
+  ])("%s → %s", (input, expected) => expect(parseDay(input, today)).toBe(expected));
+  it.each(["31/02", "next week", "13/13", "soon"])("rejects %s", (input) => expect(parseDay(input, today)).toBeNull());
 });

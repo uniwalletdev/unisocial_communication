@@ -30,7 +30,7 @@ export default function TenantLayout({ children }: { children: React.ReactNode }
     { href: base, label: "Overview" },
     { href: `${base}/content`, label: "Content" },
     { href: `${base}/accounts`, label: "Social accounts" },
-    ...(tenant.modules.includes("SELL") ? [{ href: `${base}/commerce`, label: "Store & sales" }] : []),
+    ...(tenant.modules.includes("SELL") ? [{ href: `${base}/commerce`, label: "Store & sales" }, { href: `${base}/chat`, label: "Chat ordering" }] : []),
     { href: `${base}/settings`, label: "Settings" },
   ];
 

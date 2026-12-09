@@ -6,6 +6,7 @@ import { addDays, todayIn } from "../src/modules/commerce/menu.js";
 import { setGenerator, type GenerateRequest } from "../src/modules/ai/generator.js";
 import { processPublishJob } from "../src/modules/publishing/processor.js";
 import { closeQueues, getPublishQueue } from "../src/modules/publishing/queue.js";
+import { instagramPayload, setChatTransport, whatsappPayload } from "../src/modules/chat/channels.js";
 import { bearer, testApp } from "./helpers.js";
 
 let app: FastifyInstance;
@@ -488,5 +489,202 @@ describe("catering menu & WhatsApp basket orders", () => {
     expect(after.items).toEqual([]);
     const store = (await app.inject({ method: "GET", url: `/v1/public/stores/${slug}` })).json();
     expect(store.ordering.fullDates).not.toContain(date());
+  });
+});
+
+describe("ordering inside WhatsApp & Instagram chats", () => {
+  let tenantId: string;
+  let jollofId: string;
+  const sent: Array<{ channel: string; to: string; reply: { text: string; choices?: Array<{ id: string; title: string }> } }> = [];
+  const day = () => addDays(todayIn("Europe/London"), 20);
+  const [dd, mm] = [() => day().slice(8, 10), () => day().slice(5, 7)];
+
+  beforeAll(async () => {
+    setChatTransport({
+      async send(conn, to, reply) { sent.push({ channel: conn.channel, to, reply }); },
+      async profile() { return { name: "Ngozi Okafor", username: "ngozi" }; },
+    });
+    const t = await app.inject({
+      method: "POST", url: "/v1/tenants", headers: bearer(adminToken),
+      payload: { name: "Chat Kitchen", currency: "GBP", country: "GB", timezone: "Europe/London", plan: "GROWTH", whatsappNumber: "447700900222" },
+    });
+    tenantId = t.json().id;
+    await app.inject({ method: "PATCH", url: `/v1/tenants/${tenantId}`, headers: bearer(adminToken), payload: { modules: ["PUBLISH", "REPORT", "SELL"] } });
+    await app.inject({
+      method: "POST", url: `/v1/tenants/${tenantId}/products/import`, headers: bearer(adminToken),
+      payload: { products: [
+        { name: "Jollof Rice", category: "Rice", options: [{ label: "4L", serves: "5–7", priceMinor: 2500 }, { label: "12L", serves: "15–20", priceMinor: 6500 }] },
+        { name: "Small Chops Box", category: "Party Packs", priceMinor: 1500, allergens: ["Gluten"] },
+      ] },
+    });
+    const list = (await app.inject({ method: "GET", url: `/v1/tenants/${tenantId}/products`, headers: bearer(adminToken) })).json();
+    jollofId = list.find((p: { name: string }) => p.name === "Jollof Rice").id;
+    await app.inject({
+      method: "PUT", url: `/v1/tenants/${tenantId}/store-settings`, headers: bearer(adminToken),
+      payload: { askEventDetails: true, minNoticeDays: 3, depositPercent: 50, minOrderMinor: 2000 },
+    });
+  });
+  afterAll(() => setChatTransport(null));
+
+  const tryChat = async (session: string | undefined, input: { text?: string; choiceId?: string }, channel = "WHATSAPP") => {
+    const res = await app.inject({ method: "POST", url: `/v1/tenants/${tenantId}/chat/try`, headers: bearer(adminToken), payload: { session, channel, ...input } });
+    expect(res.statusCode).toBe(200);
+    return res.json() as { session: string; replies: Array<{ text: string; choices?: Array<{ id: string; title: string }> }>; orderId: string | null; orderRef: string | null };
+  };
+  const last = (r: Awaited<ReturnType<typeof tryChat>>) => r.replies[r.replies.length - 1]!;
+  const ids = (r: Awaited<ReturnType<typeof tryChat>>) => last(r).choices?.map((c) => c.id) ?? [];
+
+  it("takes a whole order in the chat: menu → size → quantity → date → delivery → confirm", async () => {
+    let r = await tryChat(undefined, { text: "Hello" });
+    const s = r.session;
+    expect(last(r).text).toMatch(/Welcome to \*Chat Kitchen\*/);
+    expect(last(r).text).toMatch(/3 days ahead/);
+    r = await tryChat(s, { choiceId: "menu" });
+    expect(last(r).choices!.map((c) => c.title)).toEqual(["Rice", "Party Packs"]);
+    r = await tryChat(s, { text: "1" }); // numbers pick from what was offered
+    expect(ids(r)[0]).toBe(`dish:${jollofId}`);
+    r = await tryChat(s, { text: "Jollof Rice" });
+    expect(last(r).text).toMatch(/Which size/);
+    expect(last(r).choices![1]).toMatchObject({ title: "12L", description: "Serves 15–20 · £65.00" });
+    r = await tryChat(s, { choiceId: "size:1" });
+    r = await tryChat(s, { text: "2 please" });
+    expect(last(r).text).toMatch(/Added ✅ 2 × Jollof Rice \(12L\) – £130\.00/);
+    r = await tryChat(s, { choiceId: "checkout" });
+    expect(last(r).text).toMatch(/What date/);
+    r = await tryChat(s, { text: "tomorrow" });
+    expect(last(r).text).toMatch(/at least 3 days' notice/);
+    r = await tryChat(s, { text: "next week sometime" });
+    expect(last(r).text).toMatch(/didn't catch that date/);
+    r = await tryChat(s, { text: `${dd()}/${mm()}` });
+    expect(last(r).text).toMatch(/how many guests/);
+    r = await tryChat(s, { text: "about 40" });
+    expect(ids(r)).toEqual(["deliv", "collect"]);
+    r = await tryChat(s, { choiceId: "deliv" });
+    r = await tryChat(s, { text: "not a postcode" });
+    expect(last(r).text).toMatch(/doesn't look like a postcode/);
+    r = await tryChat(s, { text: "me15 6aa" });
+    expect(ids(r)).toEqual(["usename"]);
+    r = await tryChat(s, { choiceId: "usename" });
+    expect(last(r).text).toMatch(/Anything else/); // WhatsApp already gives us the phone number
+    r = await tryChat(s, { text: "Mild please" });
+    expect(last(r).text).toMatch(/Total: \*£130\.00\*/);
+    expect(last(r).text).toMatch(/Delivery – ME15 6AA/);
+    r = await tryChat(s, { choiceId: "confirm" });
+    expect(r.orderRef).toBeTruthy();
+    expect(last(r).text).toMatch(new RegExp(`Order ref: \\*${r.orderRef}\\*`));
+    expect(last(r).text).toMatch(/50% deposit \(£65\.00\)/);
+
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: r.orderId! } });
+    expect(order).toMatchObject({ channel: "WHATSAPP", amountMinor: 13000, guests: 40, fulfilment: "DELIVERY", postcode: "ME15 6AA", customerName: "Test Customer", customerPhone: "+447700900000" });
+    expect(order.eventDate!.toISOString().slice(0, 10)).toBe(day());
+    expect(order.notes).toMatch(/Mild please\nOrdered in WhatsApp chat/);
+    expect(order.conversationId).toBeTruthy();
+  });
+
+  it("asks Instagram customers for a phone number, enforces the minimum, and hands over to a person", async () => {
+    let r = await tryChat(undefined, { text: "hi" }, "INSTAGRAM");
+    const s = r.session;
+    await tryChat(s, { choiceId: "dish:" + jollofId }, "INSTAGRAM");
+    r = await tryChat(s, { choiceId: "size:0" }, "INSTAGRAM");
+    r = await tryChat(s, { choiceId: "qty:1" }, "INSTAGRAM");
+    r = await tryChat(s, { choiceId: "checkout" }, "INSTAGRAM");
+    expect(last(r).text).toMatch(/date/); // £25 is over the £20 minimum
+    r = await tryChat(s, { text: "basket" }, "INSTAGRAM"); // commands work mid-question
+    expect(last(r).text).toMatch(/Your order/);
+    r = await tryChat(s, { choiceId: "checkout" }, "INSTAGRAM");
+    for (const step of [`${dd()}/${mm()}`, "30"]) r = await tryChat(s, { text: step }, "INSTAGRAM");
+    r = await tryChat(s, { choiceId: "collect" }, "INSTAGRAM");
+    r = await tryChat(s, { text: "Bisi Ade" }, "INSTAGRAM");
+    expect(last(r).text).toMatch(/phone number/);
+    r = await tryChat(s, { text: "07700 900999" }, "INSTAGRAM");
+    r = await tryChat(s, { choiceId: "nonotes" }, "INSTAGRAM");
+    r = await tryChat(s, { choiceId: "confirm" }, "INSTAGRAM");
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: r.orderId! } });
+    expect(order).toMatchObject({ channel: "DM", customerName: "Bisi Ade", customerPhone: "07700900999", fulfilment: "COLLECTION", postcode: null });
+
+    r = await tryChat(s, { text: "person" }, "INSTAGRAM");
+    expect(last(r).text).toMatch(/Someone from Chat Kitchen will reply/);
+    r = await tryChat(s, { text: "are you there?" }, "INSTAGRAM");
+    expect(r.replies).toEqual([]); // assistant stays quiet while a person takes over
+    r = await tryChat(s, { text: "menu" }, "INSTAGRAM");
+    expect(last(r).text).toMatch(/section/);
+  });
+
+  const sign = (body: string) => `sha256=${createHmac("sha256", "test-meta-app-secret").update(body).digest("hex")}`;
+  const hook = (payload: unknown, signature?: string) => {
+    const body = JSON.stringify(payload);
+    return app.inject({ method: "POST", url: "/v1/webhooks/meta", headers: { "content-type": "application/json", "x-hub-signature-256": signature ?? sign(body) }, payload: body });
+  };
+  const waText = (id: string, text: string | null, pick?: { id: string; title: string }) => ({
+    object: "whatsapp_business_account",
+    entry: [{ id: "WABA", changes: [{ field: "messages", value: {
+      messaging_product: "whatsapp", metadata: { phone_number_id: "1098765432101" },
+      contacts: [{ wa_id: "447700900555", profile: { name: "Funmi" } }],
+      messages: [pick
+        ? { from: "447700900555", id, type: "interactive", interactive: { type: "list_reply", list_reply: pick } }
+        : { from: "447700900555", id, type: "text", text: { body: text } }],
+    } }] }],
+  });
+
+  it("answers real WhatsApp messages through Meta's webhook, once per message", async () => {
+    expect((await app.inject({ method: "GET", url: "/v1/webhooks/meta?hub.mode=subscribe&hub.verify_token=test-verify-token&hub.challenge=12345" })).body).toBe("12345");
+    expect((await app.inject({ method: "GET", url: "/v1/webhooks/meta?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1" })).statusCode).toBe(403);
+
+    const connect = await app.inject({
+      method: "PUT", url: `/v1/tenants/${tenantId}/chat/connections/WHATSAPP`, headers: bearer(adminToken),
+      payload: { externalId: "1098765432101", handle: "+44 7700 900222", accessToken: "EAAG-test-token-1234567890" },
+    });
+    expect(connect.statusCode).toBe(200);
+    expect(connect.json().accessTokenEnc).toBeUndefined();
+    const info = (await app.inject({ method: "GET", url: `/v1/tenants/${tenantId}/chat/connections`, headers: bearer(adminToken) })).json();
+    expect(info.webhook.url).toBe("http://api.test/v1/webhooks/meta");
+    expect(info.links.whatsapp).toBe("https://wa.me/447700900222?text=Menu");
+
+    expect((await hook(waText("wamid.1", "hi"), "sha256=bad")).statusCode).toBe(401);
+    sent.length = 0;
+    expect((await hook(waText("wamid.1", "hi"))).statusCode).toBe(200);
+    await hook(waText("wamid.1", "hi")); // Meta retry – ignored
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ channel: "WHATSAPP", to: "447700900555" });
+    expect(sent[0]!.reply.text).toMatch(/Hi Funmi!/);
+    expect(whatsappPayload("447700900555", sent[0]!.reply)).toMatchObject({ type: "interactive", interactive: { type: "button" } });
+
+    await hook(waText("wamid.2", null, { id: "menu", title: "See the menu" }));
+    const menu = whatsappPayload("447700900555", sent[1]!.reply) as { interactive: { type: string; action: { sections: Array<{ rows: Array<{ title: string }> }> } } };
+    expect(menu.interactive.type).toBe("list");
+    expect(menu.interactive.action.sections[0]!.rows.map((r) => r.title)).toEqual(["Rice", "Party Packs"]);
+
+    const inbox = (await app.inject({ method: "GET", url: `/v1/tenants/${tenantId}/chat/conversations`, headers: bearer(adminToken) })).json();
+    expect(inbox).toHaveLength(1); // "Try the chat" sessions stay out of the inbox
+    expect(inbox[0]).toMatchObject({ customerName: "Funmi", customerPhone: "+447700900555", unread: 2, botPaused: false });
+    const thread = (await app.inject({ method: "GET", url: `/v1/tenants/${tenantId}/chat/conversations/${inbox[0].id}`, headers: bearer(adminToken) })).json();
+    expect(thread.messages.map((m: { author: string }) => m.author)).toEqual(["CUSTOMER", "BOT", "CUSTOMER", "BOT"]);
+
+    const reply = await app.inject({ method: "POST", url: `/v1/tenants/${tenantId}/chat/conversations/${inbox[0].id}/messages`, headers: bearer(adminToken), payload: { text: "Hi Funmi, Amaka here 😊" } });
+    expect(reply.statusCode).toBe(200);
+    expect(sent[sent.length - 1]!.reply.text).toBe("Hi Funmi, Amaka here 😊");
+    const before = sent.length;
+    await hook(waText("wamid.3", "thank you!"));
+    expect(sent).toHaveLength(before); // staff is talking – the assistant waits
+  });
+
+  it("answers Instagram DMs with quick replies and ignores its own echoes", async () => {
+    await app.inject({
+      method: "PUT", url: `/v1/tenants/${tenantId}/chat/connections/INSTAGRAM`, headers: bearer(adminToken),
+      payload: { externalId: "17841400000000001", handle: "@chatkitchen", accessToken: "IGAA-test-token-1234567890" },
+    });
+    const ig = (messaging: unknown[]) => ({ object: "instagram", entry: [{ id: "17841400000000001", time: Date.now(), messaging }] });
+    sent.length = 0;
+    await hook(ig([{ sender: { id: "17841400000000001" }, recipient: { id: "999" }, message: { mid: "echo1", text: "hello", is_echo: true } }]));
+    expect(sent).toHaveLength(0);
+    await hook(ig([{ sender: { id: "5550001" }, recipient: { id: "17841400000000001" }, message: { mid: "m1", text: "Hi" } }]));
+    expect(sent[0]!.reply.text).toMatch(/Hi Ngozi!/); // name looked up from Instagram
+    await hook(ig([{ sender: { id: "5550001" }, recipient: { id: "17841400000000001" }, message: { mid: "m2", text: "See the menu", quick_reply: { payload: "menu" } } }]));
+    const payload = instagramPayload("5550001", sent[1]!.reply) as { message: { text: string; quick_replies: Array<{ title: string; payload: string }> } };
+    expect(payload.message.quick_replies.map((q) => q.payload)).toEqual(["cat:0", "cat:1"]);
+    expect(payload.message.text).toMatch(/1\. Rice – 1 dishes/);
+    expect(payload.message.text).not.toMatch(/\*/);
+    const links = (await app.inject({ method: "GET", url: `/v1/tenants/${tenantId}/chat/connections`, headers: bearer(adminToken) })).json().links;
+    expect(links.instagram).toBe("https://ig.me/m/chatkitchen");
   });
 });

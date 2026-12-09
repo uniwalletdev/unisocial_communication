@@ -9,6 +9,8 @@ import { AppError } from "./lib/errors.js";
 import { prisma } from "./lib/prisma.js";
 import { aiRoutes } from "./modules/ai/routes.js";
 import { analyticsRoutes } from "./modules/analytics/routes.js";
+import { chatRoutes } from "./modules/chat/routes.js";
+import { chatWebhooks } from "./modules/chat/webhooks.js";
 import { authRoutes } from "./modules/auth/routes.js";
 import { commerceRoutes } from "./modules/commerce/routes.js";
 import { publicRoutes } from "./modules/commerce/public.js";
@@ -83,6 +85,8 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(commerceRoutes);
   await app.register(analyticsRoutes);
   await app.register(publicRoutes);
+  await app.register(chatRoutes);
+  await app.register(chatWebhooks);
 
   return app;
 }
