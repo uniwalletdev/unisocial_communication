@@ -8,7 +8,7 @@ type Choice = { id: string; title: string; description?: string };
 type Reply = { text: string; choices?: Choice[] };
 type Channel = "WHATSAPP" | "INSTAGRAM";
 type Connection = { id: string; channel: Channel; externalId: string; handle: string | null; botEnabled: boolean; lastError: string | null };
-type ConnInfo = { connections: Connection[]; webhook: { url: string; verifyTokenSet: boolean; appSecretSet: boolean }; links: { whatsapp: string | null; instagram: string | null } };
+type ConnInfo = { connections: Connection[]; webhook: { url: string; verifyTokenSet: boolean; verifyToken: string | null; appSecretSet: boolean }; links: { whatsapp: string | null; instagram: string | null } };
 type Message = { id: string; author: "CUSTOMER" | "BOT" | "STAFF"; text: string; choices: Choice[] | null; createdAt: string };
 type ConvSummary = { id: string; channel: Channel; customerName: string | null; customerPhone: string | null; unread: number; botPaused: boolean; lastMessageAt: string; lastMessage: Message | null };
 type Thread = ConvSummary & { messages: Message[]; orders: Array<{ id: string; ref: string; amountMinor: number; currency: string; stage: string }> };
@@ -246,7 +246,7 @@ function Connect({ tenantId, canEdit }: { tenantId: string; canEdit: boolean }) 
       <Card title="Meta webhook (set once, in the Meta developer app)">
         <ul className="space-y-1 text-sm">
           <li>Callback URL: <code className="rounded bg-canvas px-1">{info.webhook.url}</code></li>
-          <li>Verify token: {info.webhook.verifyTokenSet ? "the META_WEBHOOK_VERIFY_TOKEN value on the API server" : <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-800">not set on the API yet</span>}</li>
+          <li>Verify token: {info.webhook.verifyToken ? <code className="rounded bg-canvas px-1">{info.webhook.verifyToken}</code> : info.webhook.verifyTokenSet ? "set on the API server (ask a manager)" : <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-800">not set on the API yet</span>}</li>
           <li>App secret: {info.webhook.appSecretSet ? "set ✓" : <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-800">META_APP_SECRET not set on the API yet</span>}</li>
           <li className="text-muted">Subscribe to: WhatsApp → <b>messages</b>; Instagram → <b>messages</b> and <b>messaging_postbacks</b>.</li>
         </ul>

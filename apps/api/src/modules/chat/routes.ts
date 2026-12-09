@@ -34,6 +34,8 @@ export const chatRoutes: FastifyPluginAsyncZod = async (app) => {
       webhook: {
         url: `${config.API_PUBLIC_URL}/v1/webhooks/meta`,
         verifyTokenSet: Boolean(config.META_WEBHOOK_VERIFY_TOKEN),
+        // Only a handshake word (requests are trusted by Meta's signature), shown to managers so they can paste it into Meta.
+        verifyToken: ctx.role === "OWNER" || ctx.role === "MANAGER" ? config.META_WEBHOOK_VERIFY_TOKEN ?? null : null,
         appSecretSet: Boolean(config.META_APP_SECRET || config.INSTAGRAM_APP_SECRET),
       },
       links: customerLinks(conns, ctx.tenant.whatsappNumber),
