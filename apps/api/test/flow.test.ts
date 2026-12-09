@@ -50,6 +50,19 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
+describe("browser access (CORS)", () => {
+  it("lets the portal send PATCH, PUT and DELETE, not just GET/POST", async () => {
+    const res = await app.inject({
+      method: "OPTIONS",
+      url: "/v1/tenants/x",
+      headers: { origin: "http://localhost:3000", "access-control-request-method": "PATCH" },
+    });
+    expect(res.statusCode).toBe(204);
+    const allowed = String(res.headers["access-control-allow-methods"]);
+    for (const m of ["PATCH", "PUT", "DELETE"]) expect(allowed).toContain(m);
+  });
+});
+
 describe("platform setup & onboarding", () => {
   it("bootstraps the first admin exactly once", async () => {
     const res = await app.inject({ method: "POST", url: "/v1/auth/bootstrap", payload: { email: "Admin@Agency.test", name: "Ada Admin", password: "supersecret1" } });

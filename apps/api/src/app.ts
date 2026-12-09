@@ -39,7 +39,12 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   app.setSerializerCompiler(serializerCompiler);
 
   await app.register(helmet, { contentSecurityPolicy: false });
-  await app.register(cors, { origin: corsOrigins(config.CORS_ORIGINS), credentials: true });
+  await app.register(cors, {
+    origin: corsOrigins(config.CORS_ORIGINS),
+    credentials: true,
+    // @fastify/cors v10+ only allows GET,HEAD,POST by default; the portal also edits and deletes.
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  });
   await app.register(rateLimit, { max: 300, timeWindow: "1 minute" });
   await app.register(authPlugin);
 
