@@ -27,7 +27,20 @@ declare module "fastify" {
 export const ROLE_RANK: Record<TenantRole, number> = { VIEWER: 1, APPROVER: 2, MANAGER: 3, OWNER: 4 };
 
 export default fp(async (app) => {
-  await app.register(fjwt, { secret: config.JWT_SECRET, sign: { expiresIn: "7d" } });
+  await app.register(fjwt, {
+    secret: config.JWT_SECRET,
+    sign: { expiresIn: "7d" },
+    // `Authorization: Bearer <token>`, or `X-Auth-Token: <token>` for clients whose
+    // Authorization header is taken by something else (e.g. a proxy that adds Basic credentials).
+    verify: {
+      extractToken: (req: FastifyRequest) => {
+        const alt = req.headers["x-auth-token"];
+        if (typeof alt === "string" && alt) return alt;
+        const m = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization ?? ""));
+        return m?.[1];
+      },
+    },
+  });
   app.decorate("authenticate", async (req: FastifyRequest) => {
     try {
       await req.jwtVerify();

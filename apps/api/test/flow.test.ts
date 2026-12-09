@@ -63,6 +63,9 @@ describe("platform setup & onboarding", () => {
     expect(viaBasic.json().user.platformRole).toBe("ADMIN");
     expect((await app.inject({ method: "POST", url: "/v1/auth/token", headers: basic("admin@agency.test:wrong") })).statusCode).toBe(401);
     expect((await app.inject({ method: "POST", url: "/v1/auth/token" })).statusCode).toBe(401);
+    // Token in X-Auth-Token works even when Authorization carries something else.
+    const me = await app.inject({ method: "GET", url: "/v1/auth/me", headers: { ...basic("x:y"), "x-auth-token": viaBasic.json().token } });
+    expect(me.statusCode).toBe(200);
 
     const again = await app.inject({ method: "POST", url: "/v1/auth/bootstrap", payload: { email: "x@y.test", name: "X", password: "supersecret1" } });
     expect(again.statusCode).toBe(403);
