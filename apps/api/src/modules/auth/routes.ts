@@ -31,6 +31,22 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     return { token: app.jwt.sign({ sub: user.id, role: user.platformRole }), user: publicUser(user) };
   });
 
+  /**
+   * Same as login, but credentials come in an `Authorization: Basic` header.
+   * Lets scripts and integrations (e.g. a secrets proxy) get a token without putting the password in a body.
+   */
+  app.post("/v1/auth/token", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => {
+    const header = String(req.headers.authorization ?? "");
+    const m = /^Basic\s+([A-Za-z0-9+/=]+)$/i.exec(header.trim());
+    const decoded = m ? Buffer.from(m[1]!, "base64").toString("utf8") : "";
+    const i = decoded.indexOf(":");
+    if (i < 1) throw unauthorized("Send Authorization: Basic base64(email:password)");
+    const email = decoded.slice(0, i).trim().toLowerCase();
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user || !(await bcrypt.compare(decoded.slice(i + 1), user.passwordHash))) throw unauthorized("Invalid email or password");
+    return { token: app.jwt.sign({ sub: user.id, role: user.platformRole }), user: publicUser(user) };
+  });
+
   app.get("/v1/auth/me", { preHandler: app.authenticate }, async (req) => {
     const user = await prisma.user.findUnique({
       where: { id: req.user.sub },

@@ -57,6 +57,13 @@ describe("platform setup & onboarding", () => {
     adminToken = res.json().token;
     expect(res.json().user.platformRole).toBe("ADMIN");
 
+    const basic = (v: string) => ({ authorization: `Basic ${Buffer.from(v).toString("base64")}` });
+    const viaBasic = await app.inject({ method: "POST", url: "/v1/auth/token", headers: basic("admin@agency.test:supersecret1") });
+    expect(viaBasic.statusCode).toBe(200);
+    expect(viaBasic.json().user.platformRole).toBe("ADMIN");
+    expect((await app.inject({ method: "POST", url: "/v1/auth/token", headers: basic("admin@agency.test:wrong") })).statusCode).toBe(401);
+    expect((await app.inject({ method: "POST", url: "/v1/auth/token" })).statusCode).toBe(401);
+
     const again = await app.inject({ method: "POST", url: "/v1/auth/bootstrap", payload: { email: "x@y.test", name: "X", password: "supersecret1" } });
     expect(again.statusCode).toBe(403);
   });
