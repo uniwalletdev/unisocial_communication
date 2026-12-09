@@ -11,7 +11,12 @@ import { shortCode } from "../../lib/crypto.js";
 import { isPlatformStaff, tenantContext } from "../../plugins/auth.js";
 
 const TenantParams = z.object({ tenantId: z.string() });
-const Phone = z.string().regex(/^\d{7,15}$/, "Use international format digits only, e.g. 2348012345678");
+/**
+ * WhatsApp number in international format, digits only. Forgiving about how people type it:
+ * "+44 07770 123456" → "447770123456", "+234 0801…" → "234801…" (the 0 after the country code is dropped).
+ */
+export const normalizePhone = (v: string) => v.replace(/[^\d]/g, "").replace(/^00/, "").replace(/^(44|234|233|254|27|353|61|64)0/, "$1");
+const Phone = z.string().transform(normalizePhone).pipe(z.string().regex(/^\d{7,15}$/, "Use international format, e.g. +44 7700 900123"));
 
 const BrandInput = z.object({
   description: z.string().max(2000).optional(),

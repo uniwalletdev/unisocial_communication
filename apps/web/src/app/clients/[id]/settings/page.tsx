@@ -63,7 +63,7 @@ export default function SettingsPage() {
         }}>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Business name"><Input name="name" defaultValue={tenant.name} disabled={!owner} /></Field>
-            <Field label="WhatsApp number"><Input name="whatsapp" defaultValue={tenant.whatsappNumber ?? ""} disabled={!owner} /></Field>
+            <Field label="WhatsApp number" hint="With country code, e.g. +44 7700 900123"><Input name="whatsapp" defaultValue={tenant.whatsappNumber ?? ""} disabled={!owner} /></Field>
             <Field label="Timezone"><Input name="timezone" defaultValue={tenant.timezone} disabled={!owner} /></Field>
             <Field label="Plan" hint={staff ? undefined : "Managed by your account team"}>
               <Select name="plan" defaultValue={tenant.plan} disabled={!staff} onChange={(e) => setModules((m) => m.filter((x) => (PLAN_MODULES[e.target.value] ?? []).includes(x)))}>

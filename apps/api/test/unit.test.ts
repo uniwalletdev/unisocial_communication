@@ -1,4 +1,5 @@
 import { parseDay } from "../src/modules/chat/bot.js";
+import { normalizePhone } from "../src/modules/tenants/routes.js";
 import { describe, expect, it } from "vitest";
 import { composeCaption } from "../src/modules/social/platform-rules.js";
 import { zonedTime } from "../src/modules/ai/service.js";
@@ -68,4 +69,9 @@ describe("chat assistant reads dates the way UK customers type them", () => {
     ["2027-03-01", "2027-03-01"], ["5/1", "2027-01-05"], ["tomorrow", "2026-12-10"],
   ])("%s → %s", (input, expected) => expect(parseDay(input, today)).toBe(expected));
   it.each(["31/02", "next week", "13/13", "soon"])("rejects %s", (input) => expect(parseDay(input, today)).toBeNull());
+});
+
+describe("WhatsApp numbers are stored in the format wa.me needs", () => {
+  it.each([["+44 07770 123456", "447770123456"], ["4407770123456", "447770123456"], ["0044 7770 123456", "447770123456"], ["+234 0801 234 5678", "2348012345678"], ["447770123456", "447770123456"]])(
+    "%s → %s", (input, out) => expect(normalizePhone(input)).toBe(out));
 });
