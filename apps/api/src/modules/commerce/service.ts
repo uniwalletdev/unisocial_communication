@@ -35,3 +35,6 @@ export async function reconcileOrder(tenant: Tenant, order: Order) {
   }
   return false;
 }
+
+/** Short, readable order reference shown to customers and in WhatsApp, e.g. "K3P9QZ". */
+export const orderRef = (orderId: string) => orderId.slice(-6).toUpperCase();

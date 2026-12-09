@@ -97,6 +97,8 @@ model Tenant {
   autopilotLevel AutopilotLevel  @default(ASSISTED)
   modules        ServiceModule[] @default([PUBLISH, REPORT])
   whatsappNumber String? // E.164 without '+', e.g. 2348012345678
+  // Storefront ordering rules: { askEventDetails, minNoticeDays, maxOrdersPerDay, depositPercent, deliveryInfo, terms }
+  storeSettings  Json?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
@@ -330,6 +332,11 @@ model Product {
   priceMinor  Int // price in minor units (kobo, cents, pence)
   currency    String
   imageUrls   String[] @default([])
+  category    String? // menu section, e.g. "Rice", "Soups", "Party Packs"
+  // Sizes / variants: [{ "label": "12L", "serves": "15–20", "priceMinor": 6500 }]. priceMinor above = "from" price.
+  options     Json?
+  allergens   String[] @default([])
+  sortOrder   Int      @default(0)
   active      Boolean  @default(true)
   // Optional external checkout (merchant's own Paystack / Stripe payment link)
   externalCheckoutUrl String?
@@ -372,6 +379,15 @@ enum OrderStatus {
   REFUNDED
 }
 
+/// Where an order is in the kitchen workflow (separate from payment status).
+enum OrderStage {
+  NEW
+  DEPOSIT_PAID
+  CONFIRMED
+  DELIVERED
+  CANCELLED
+}
+
 enum OrderChannel {
   CHECKOUT // paid on the platform
   WHATSAPP // closed in chat, recorded by the team
@@ -386,7 +402,16 @@ model Order {
   linkId          String? // attribution: which tracked link (→ post → platform)
   channel         OrderChannel     @default(CHECKOUT)
   status          OrderStatus      @default(PENDING)
+  stage           OrderStage       @default(NEW)
   quantity        Int              @default(1)
+  // Basket lines: [{ productId, name, option, quantity, unitMinor }]
+  items           Json?
+  eventDate       DateTime? // date the food is needed
+  guests          Int?
+  fulfilment      String? // DELIVERY | COLLECTION
+  postcode        String?
+  notes           String?
+  depositMinor    Int?
   amountMinor     Int
   currency        String
   customerName    String?

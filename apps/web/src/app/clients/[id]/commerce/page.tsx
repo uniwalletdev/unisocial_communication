@@ -3,17 +3,17 @@ import { useCallback, useEffect, useState } from "react";
 import { can, useTenant } from "@/components/tenant/TenantContext";
 import { Alert, Badge, Button, Card, Field, Input, Select, Spinner, Textarea } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
-import { dateTime, money, PLATFORM_LABEL } from "@/lib/format";
+import { money, PLATFORM_LABEL } from "@/lib/format";
 import type { Order, Product } from "@/lib/types";
+import { MenuImportCard, OrdersCard, PrepListCard, StoreSettingsCard, toMinor } from "./kitchen";
 
 interface PaymentAccount { id: string; provider: string; active: boolean; createdAt: string }
 interface Link { id: string; code: string; url: string; platform: string | null; product: { name: string } | null; contentItem: { title: string } | null; _count: { events: number; orders: number } }
 
-/** Parse "45,000" / "45000.50" into minor units. */
-const toMinor = (v: FormDataEntryValue | null) => Math.round(Number(String(v ?? "0").replace(/,/g, "")) * 100);
 
 export default function CommercePage() {
-  const { tenant } = useTenant();
+  const { tenant, reload } = useTenant();
+  const [refreshKey, setRefreshKey] = useState(0);
   const [products, setProducts] = useState<Product[] | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [payments, setPayments] = useState<PaymentAccount[]>([]);
@@ -30,7 +30,7 @@ export default function CommercePage() {
         api<Order[]>(`/v1/tenants/${tenant.id}/orders`),
         api<Link[]>(`/v1/tenants/${tenant.id}/links`),
       ]);
-      setProducts(p); setOrders(o); setLinks(l);
+      setProducts(p); setOrders(o); setLinks(l); setRefreshKey((k) => k + 1);
       if (manage) setPayments(await api<PaymentAccount[]>(`/v1/tenants/${tenant.id}/payment-accounts`));
     } catch (e) { setNotice({ kind: "error", text: errorText(e) }); }
   }, [tenant.id, manage]);
@@ -62,6 +62,12 @@ export default function CommercePage() {
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-3">
+        <PrepListCard tenant={tenant} refreshKey={refreshKey} />
+        {manage && <MenuImportCard tenant={tenant} onDone={load} notify={(kind, text) => setNotice({ kind, text })} />}
+        {manage && <StoreSettingsCard tenant={tenant} notify={(kind, text) => setNotice({ kind, text })} onSaved={() => { reload(); }} />}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
         <Card title={`Products (${products.length})`} className="lg:col-span-2">
           {products.length === 0 ? <p className="text-sm text-muted">Add products so posts can link straight to them.</p> : (
             <ul className="divide-y divide-line">
@@ -69,7 +75,13 @@ export default function CommercePage() {
                 <li key={p.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                   <div className="flex items-center gap-3">
                     {p.imageUrls[0] ? <img src={p.imageUrls[0]} alt="" className="h-10 w-10 rounded-md object-cover" /> : <div className="h-10 w-10 rounded-md bg-canvas" />}
-                    <div><div className="font-medium">{p.name}</div><div className="text-xs text-muted">{money(p.priceMinor, p.currency)}{!p.active && " · hidden"}</div></div>
+                    <div>
+                      <div className="font-medium">{p.name}{p.category && <span className="ml-2 text-xs font-normal text-muted">{p.category}</span>}</div>
+                      <div className="text-xs text-muted">
+                        {p.options?.length ? p.options.map((o) => `${o.label} ${money(o.priceMinor, p.currency)}`).join(" · ") : money(p.priceMinor, p.currency)}
+                        {p.allergens.length > 0 && ` · contains ${p.allergens.join(", ")}`}{!p.active && " · hidden"}
+                      </div>
+                    </div>
                   </div>
                   {manage && (
                     <Button size="sm" variant="ghost" onClick={() => run(() => api(`/v1/tenants/${tenant.id}/products/${p.id}`, { method: "PATCH", body: { active: !p.active } }), p.active ? "Hidden from store" : "Visible in store")}>
@@ -89,12 +101,22 @@ export default function CommercePage() {
               const form = e.currentTarget;
               const f = new FormData(form);
               const images = String(f.get("images") ?? "").split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
+              // "12L | 15–20 | 65" per line
+              const options = String(f.get("sizes") ?? "").split(/\n/).map((l) => l.split("|").map((x) => x.trim())).filter((c) => c[0] && c[c.length - 1])
+                .map((c) => ({ label: c[0]!, serves: c.length > 2 ? c[1] || undefined : undefined, priceMinor: toMinor(c[c.length - 1]) }));
+              const allergens = String(f.get("allergens") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
               run(() => api(`/v1/tenants/${tenant.id}/products`, {
-                body: { name: f.get("name"), priceMinor: toMinor(f.get("price")), description: f.get("description") || null, imageUrls: images },
+                body: {
+                  name: f.get("name"), description: f.get("description") || null, imageUrls: images, category: f.get("category") || null, allergens,
+                  ...(options.length ? { options } : { priceMinor: toMinor(f.get("price")) }),
+                },
               }), "Product added", form);
             }}>
               <Field label="Name"><Input name="name" required /></Field>
-              <Field label={`Price (${tenant.currency})`}><Input name="price" inputMode="decimal" required placeholder="45000" /></Field>
+              <Field label="Category" hint="Menu section, e.g. Rice, Soups, Party Packs"><Input name="category" /></Field>
+              <Field label={`Price (${tenant.currency})`} hint="Or give sizes below"><Input name="price" inputMode="decimal" placeholder="45" /></Field>
+              <Field label="Sizes (optional)" hint="One per line: size | serves | price"><Textarea name="sizes" rows={2} placeholder={"4L | 5–7 | 25\n12L | 15–20 | 65"} /></Field>
+              <Field label="Allergens" hint="Comma separated"><Input name="allergens" placeholder="Peanuts, Gluten" /></Field>
               <Field label="Description"><Textarea name="description" rows={2} /></Field>
               <Field label="Image URLs"><Textarea name="images" rows={2} /></Field>
               <Button size="sm">Add product</Button>
@@ -104,27 +126,8 @@ export default function CommercePage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card title="Orders" className="lg:col-span-2">
-          {orders.length === 0 ? <p className="text-sm text-muted">No orders yet.</p> : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="text-left text-xs text-muted"><tr><th className="pb-2 font-medium">Date</th><th className="pb-2 font-medium">Item</th><th className="pb-2 font-medium">Channel</th><th className="pb-2 font-medium">From</th><th className="pb-2 text-right font-medium">Amount</th><th className="pb-2 font-medium">Status</th></tr></thead>
-                <tbody>
-                  {orders.map((o) => (
-                    <tr key={o.id} className="border-t border-line">
-                      <td className="py-2 text-xs text-muted">{dateTime(o.createdAt)}</td>
-                      <td className="py-2">{o.quantity} × {o.product?.name ?? "—"}<div className="text-xs text-muted">{o.customerName}</div></td>
-                      <td className="py-2 text-xs">{o.channel.toLowerCase()}</td>
-                      <td className="py-2 text-xs">{o.link ? `${PLATFORM_LABEL[o.link.platform ?? "DIRECT"] ?? "link"} · ${o.link.code}` : "—"}</td>
-                      <td className="py-2 text-right tabular-nums">{money(o.amountMinor, o.currency)}</td>
-                      <td className="py-2"><Badge>{o.status}</Badge></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
+        <OrdersCard tenant={tenant} orders={orders} manage={manage} onChange={load} className="lg:col-span-2"
+          notify={(kind, text) => setNotice({ kind, text })} />
 
         {manage && (
           <Card title="Record a WhatsApp / DM sale">

@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "../src/lib/prisma.js";
+import { addDays, todayIn } from "../src/modules/commerce/menu.js";
 import { setGenerator, type GenerateRequest } from "../src/modules/ai/generator.js";
 import { processPublishJob } from "../src/modules/publishing/processor.js";
 import { closeQueues, getPublishQueue } from "../src/modules/publishing/queue.js";
@@ -354,5 +355,115 @@ describe("autopilot & isolation", () => {
     const otherOwner = (await app.inject({ method: "POST", url: "/v1/auth/login", payload: { email: "chef@kitchen.test", password: "chefpass12" } })).json().token;
     const peek = await app.inject({ method: "GET", url: `/v1/tenants/${tenantId}/content`, headers: bearer(otherOwner) });
     expect(peek.statusCode).toBe(404);
+  });
+});
+
+describe("catering menu & WhatsApp basket orders", () => {
+  let token: string;
+  let tenantId: string;
+  const slug = "test-kitchen-catering";
+  let jollofId: string;
+
+  beforeAll(async () => {
+    token = adminToken;
+    const t = await app.inject({
+      method: "POST", url: "/v1/tenants", headers: bearer(token),
+      payload: { name: "Test Kitchen Catering", currency: "GBP", country: "GB", timezone: "Europe/London", plan: "GROWTH", whatsappNumber: "447700900123" },
+    });
+    expect(t.statusCode).toBe(200);
+    tenantId = t.json().id;
+  });
+  let chopsId: string;
+
+  it("imports a menu with sizes, servings and allergens, updating by name", async () => {
+    const products = [
+      { name: "Jollof Rice", category: "Rice", options: [{ label: "4L", serves: "5–7", priceMinor: 2500 }, { label: "12L", serves: "15–20", priceMinor: 6500 }], allergens: [] },
+      { name: "Small Chops Box", category: "Party Packs", priceMinor: 1500, allergens: ["Gluten", "Egg"] },
+    ];
+    const res = await app.inject({ method: "POST", url: `/v1/tenants/${tenantId}/products/import`, headers: bearer(token), payload: { products } });
+    expect(res.json()).toEqual({ created: 2, updated: 0 });
+    const again = await app.inject({ method: "POST", url: `/v1/tenants/${tenantId}/products/import`, headers: bearer(token), payload: { products } });
+    expect(again.json()).toEqual({ created: 0, updated: 2 });
+
+    const list = (await app.inject({ method: "GET", url: `/v1/tenants/${tenantId}/products`, headers: bearer(token) })).json();
+    jollofId = list.find((p: { name: string }) => p.name === "Jollof Rice").id;
+    chopsId = list.find((p: { name: string }) => p.name === "Small Chops Box").id;
+    expect(list.find((p: { id: string }) => p.id === jollofId).priceMinor).toBe(2500); // "from" price
+  });
+
+  it("applies ordering rules and shows the menu by size on the storefront", async () => {
+    const put = await app.inject({
+      method: "PUT", url: `/v1/tenants/${tenantId}/store-settings`, headers: bearer(token),
+      payload: { askEventDetails: true, minNoticeDays: 3, maxOrdersPerDay: 1, depositPercent: 50, minOrderMinor: 2000, deliveryInfo: "Kent & SE London" },
+    });
+    expect(put.statusCode).toBe(200);
+    await app.inject({ method: "PATCH", url: `/v1/tenants/${tenantId}`, headers: bearer(token), payload: { modules: ["PUBLISH", "REPORT", "SELL"] } });
+
+    const store = (await app.inject({ method: "GET", url: `/v1/public/stores/${slug}` })).json();
+    const jollof = store.products.find((p: { id: string }) => p.id === jollofId);
+    expect(jollof.price).toBe("From £25.00");
+    expect(jollof.options.map((o: { price: string }) => o.price)).toEqual(["£25.00", "£65.00"]);
+    expect(store.ordering.earliestDate).toBe(addDays(todayIn("Europe/London"), 3));
+    expect(store.ordering.minOrder).toBe("£20.00");
+  });
+
+  const date = () => addDays(todayIn("Europe/London"), 10);
+  const order = (over: Record<string, unknown> = {}) => app.inject({
+    method: "POST", url: `/v1/public/stores/${slug}/orders`,
+    payload: {
+      items: [{ productId: jollofId, option: "12L", quantity: 2 }, { productId: chopsId, quantity: 3 }],
+      customer: { name: "Ada", phone: "07700 900456" }, eventDate: date(), guests: 40, fulfilment: "DELIVERY", postcode: "me15 6aa", notes: "No pepper in one tray",
+      ...over,
+    },
+  });
+
+  it("rejects orders that break the rules, priced on the server", async () => {
+    expect((await order({ items: [{ productId: jollofId, quantity: 1 }] })).json().message).toMatch(/Choose a size/);
+    expect((await order({ eventDate: addDays(todayIn("Europe/London"), 1) })).json().message).toMatch(/3 days' notice/);
+    expect((await order({ fulfilment: "DELIVERY", postcode: undefined })).json().message).toMatch(/postcode/);
+    expect((await order({ items: [{ productId: chopsId, quantity: 1 }] })).json().message).toMatch(/minimum order/);
+  });
+
+  it("saves the basket and opens WhatsApp with the whole order written out", async () => {
+    const res = await order();
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.total).toBe("£175.00");
+    const text = decodeURIComponent(body.url.split("text=")[1]);
+    expect(body.url).toContain("wa.me/447700900123");
+    expect(text).toContain("• 2 × Jollof Rice (12L) – £130.00");
+    expect(text).toContain("• 3 × Small Chops Box – £45.00");
+    expect(text).toContain("Guests: 40");
+    expect(text).toContain("Delivery – ME15 6AA");
+    expect(text).toContain(`Order ref: ${body.ref}`);
+
+    const saved = await prisma.order.findUniqueOrThrow({ where: { id: body.orderId } });
+    expect(saved).toMatchObject({ stage: "NEW", status: "PENDING", amountMinor: 17500, guests: 40, channel: "WHATSAPP" });
+  });
+
+  it("marks the date full once capacity is reached", async () => {
+    const res = await order();
+    expect(res.json().message).toMatch(/fully booked/);
+    const store = (await app.inject({ method: "GET", url: `/v1/public/stores/${slug}` })).json();
+    expect(store.ordering.fullDates).toContain(date());
+  });
+
+  it("moves the order through the kitchen and adds it up on the prep list", async () => {
+    const [o] = (await app.inject({ method: "GET", url: `/v1/tenants/${tenantId}/orders`, headers: bearer(token) })).json();
+    const upd = await app.inject({ method: "PATCH", url: `/v1/tenants/${tenantId}/orders/${o.id}`, headers: bearer(token), payload: { stage: "DEPOSIT_PAID", depositMinor: 8750 } });
+    expect(upd.json()).toMatchObject({ stage: "DEPOSIT_PAID", depositMinor: 8750 });
+
+    const prep = (await app.inject({ method: "GET", url: `/v1/tenants/${tenantId}/prep-list?days=14`, headers: bearer(token) })).json();
+    expect(prep.items).toEqual([
+      { name: "Jollof Rice", option: "12L", quantity: 2, confirmedQuantity: 2 },
+      { name: "Small Chops Box", option: null, quantity: 3, confirmedQuantity: 3 },
+    ]);
+    expect(prep.days).toEqual([{ date: date(), orders: 1, guests: 40 }]);
+
+    await app.inject({ method: "PATCH", url: `/v1/tenants/${tenantId}/orders/${o.id}`, headers: bearer(token), payload: { stage: "CANCELLED" } });
+    const after = (await app.inject({ method: "GET", url: `/v1/tenants/${tenantId}/prep-list?days=14`, headers: bearer(token) })).json();
+    expect(after.items).toEqual([]);
+    const store = (await app.inject({ method: "GET", url: `/v1/public/stores/${slug}` })).json();
+    expect(store.ordering.fullDates).not.toContain(date());
   });
 });

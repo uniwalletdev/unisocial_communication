@@ -2,7 +2,7 @@ export type Role = "OWNER" | "MANAGER" | "APPROVER" | "VIEWER";
 export interface Me { id: string; email: string; name: string; platformRole: "ADMIN" | "STAFF" | "NONE"; memberships: { role: Role; tenant: { id: string; name: string; slug: string } }[] }
 export interface Tenant {
   id: string; name: string; slug: string; industry: string | null; country: string | null; currency: string; timezone: string;
-  status: string; plan: string; autopilotLevel: "MANUAL" | "ASSISTED" | "AUTOPILOT"; modules: string[]; whatsappNumber: string | null;
+  status: string; plan: string; storeSettings?: StoreSettings | null; autopilotLevel: "MANUAL" | "ASSISTED" | "AUTOPILOT"; modules: string[]; whatsappNumber: string | null;
   brand?: Brand | null; myRole?: Role; counts?: Record<string, number>;
 }
 export interface Brand { description: string | null; audience: string | null; toneOfVoice: string | null; primaryColor: string | null; logoUrl: string | null; keywords: string[]; bannedWords: string[]; hashtags: string[] }
@@ -13,5 +13,20 @@ export interface ContentItem {
   status: string; source: "MANUAL" | "AI"; rejectReason: string | null; createdAt: string; productId: string | null;
   product?: { id: string; name: string } | null; variants: { platform: string; caption: string; hashtags: string[] }[]; publishJobs: PublishJob[];
 }
-export interface Product { id: string; name: string; description: string | null; priceMinor: number; currency: string; imageUrls: string[]; active: boolean; externalCheckoutUrl: string | null }
-export interface Order { id: string; status: string; channel: string; quantity: number; amountMinor: number; currency: string; customerName: string | null; createdAt: string; product: { name: string } | null; link: { code: string; platform: string | null } | null }
+export interface ProductOption { label: string; serves?: string; priceMinor: number }
+export interface Product {
+  id: string; name: string; description: string | null; priceMinor: number; currency: string; imageUrls: string[]; active: boolean; externalCheckoutUrl: string | null;
+  category: string | null; options: ProductOption[] | null; allergens: string[]; sortOrder: number;
+}
+export type OrderStage = "NEW" | "DEPOSIT_PAID" | "CONFIRMED" | "DELIVERED" | "CANCELLED";
+export interface OrderLine { productId: string; name: string; option: string | null; quantity: number; unitMinor: number }
+export interface Order {
+  id: string; ref: string; status: string; stage: OrderStage; channel: string; quantity: number; amountMinor: number; depositMinor: number | null; currency: string;
+  customerName: string | null; customerPhone: string | null; createdAt: string; items: OrderLine[] | null;
+  eventDate: string | null; guests: number | null; fulfilment: string | null; postcode: string | null; notes: string | null;
+  product: { name: string } | null; link: { code: string; platform: string | null } | null;
+}
+export interface StoreSettings {
+  askEventDetails: boolean; minNoticeDays: number; maxOrdersPerDay: number; depositPercent: number; minOrderMinor: number;
+  deliveryInfo?: string; terms?: string;
+}
