@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Build one service's image in Azure Container Registry and create or update its
+# Azure Container App. Called by .github/workflows/azure-deploy.yml; you can
+# also run it yourself after `az login`.
+#
+# Required env:
+#   AZURE_RG, AZURE_ACR, AZURE_ENV   from the bootstrap (GitHub environment "azure")
+#   APP          Container App name (lowercase, dashes), e.g. barber, unisocial-api
+#   APP_ENV      the service's environment as .env text (KEY=value per line) —
+#                paste it from Railway (Variables → Raw Editor) or Vercel
+# Optional env:
+#   DOCKERFILE   default Dockerfile          CONTEXT   default .
+#   TARGET       Docker build stage          IMAGE     image name, default $APP
+#   SKIP_BUILD   1 = reuse IMAGE:TAG (another service already built it)
+#   TAG          image tag, default the git commit
+#   PORT         container port (ingress); empty = no ingress (a worker)
+#   INGRESS      external (default) or internal
+#   MIN, MAX     replicas, default 0 and 1
+#   CPU, MEMORY  default 0.5 and 1.0Gi
+#   COMMAND, ARGS  override the image's start command (space-separated)
+#   AZURE_DATABASE_URL  replaces each key in DB_KEYS (default DATABASE_URL)
+#   AZURE_REDIS_URL     replaces REDIS_URL when set
+#   OVERRIDES    extra KEY=value lines applied last (e.g. staging switches)
+#   DROP_KEYS    keys to leave out (space-separated)
+
+set -euo pipefail
+
+: "${AZURE_RG:?}" "${AZURE_ACR:?}" "${AZURE_ENV:?}" "${APP:?}"
+DOCKERFILE="${DOCKERFILE:-Dockerfile}"
+CONTEXT="${CONTEXT:-.}"
+IMAGE="${IMAGE:-$APP}"
+TAG="${TAG:-$(git rev-parse --short=12 HEAD 2>/dev/null || date +%s)}"
+INGRESS="${INGRESS:-external}"
+MIN="${MIN:-0}"; MAX="${MAX:-1}"
+CPU="${CPU:-0.5}"; MEMORY="${MEMORY:-1.0Gi}"
+DB_KEYS="${DB_KEYS:-DATABASE_URL}"
+REGISTRY="$AZURE_ACR.azurecr.io"
+FULL_IMAGE="$REGISTRY/$IMAGE:$TAG"
+
+# ── Parse the .env text into KEY -> value ────────────────────────────────────
+declare -A VARS=()
+declare -a ORDER=()
+put() { [[ -v "VARS[$1]" ]] || ORDER+=("$1"); VARS[$1]="$2"; }
+parse_env() {
+  local line key val
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+    line="${line#export }"
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"; key="${key//[[:space:]]/}"
+    val="${line#*=}"
+    # strip one pair of matching surrounding quotes
+    if [[ "$val" =~ ^\"(.*)\"$ ]] || [[ "$val" =~ ^\'(.*)\'$ ]]; then val="${BASH_REMATCH[1]}"; fi
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    put "$key" "$val"
+  done <<< "$1"
+}
+parse_env "${APP_ENV:-}"
+if [ -n "${AZURE_DATABASE_URL:-}" ]; then
+  for k in $DB_KEYS; do put "$k" "$AZURE_DATABASE_URL"; done
+fi
+if [ -n "${AZURE_REDIS_URL:-}" ]; then put REDIS_URL "$AZURE_REDIS_URL"; fi
+parse_env "${OVERRIDES:-}"
+for k in ${DROP_KEYS:-}; do unset "VARS[$k]"; done
+if [ -n "${PORT:-}" ]; then put PORT "$PORT"; fi
+
+# ── Build in ACR (no local Docker needed) ────────────────────────────────────
+if [ "${SKIP_BUILD:-0}" != "1" ]; then
+  build_args=()
+  public_env=""
+  for k in "${ORDER[@]}"; do
+    [[ -v "VARS[$k]" ]] || continue
+    if [[ "$k" == NEXT_PUBLIC_* || "$k" == VITE_* ]]; then
+      build_args+=(--build-arg "$k=${VARS[$k]}")
+      public_env+="$k=${VARS[$k]}"$'\n'
+    fi
+  done
+  # Same public values as one base64 blob, for Dockerfiles that write .env.production.
+  build_args+=(--build-arg "BUILD_ENV_B64=$(printf '%s' "$public_env" | base64 -w0)")
+  target_args=()
+  [ -n "${TARGET:-}" ] && target_args=(--target "$TARGET")
+  echo "▶ Building $FULL_IMAGE ($DOCKERFILE${TARGET:+, target $TARGET})"
+  az acr build -r "$AZURE_ACR" -t "$IMAGE:$TAG" -f "$DOCKERFILE" "${target_args[@]}" \
+    "${build_args[@]}" "$CONTEXT" --only-show-errors -o none
+fi
+
+# ── Secrets + env vars (every value stored as a Container Apps secret) ───────
+secrets=(); envs=()
+for k in "${ORDER[@]}"; do
+  [[ -v "VARS[$k]" ]] || continue
+  v="${VARS[$k]}"
+  [ -z "$v" ] && continue
+  name="$(echo "$k" | tr 'A-Z_' 'a-z-' | sed 's/^-*//' | cut -c1-60)"
+  secrets+=("$name=$v")
+  envs+=("$k=secretref:$name")
+done
+
+cmd_args=()
+[ -n "${COMMAND:-}" ] && cmd_args+=(--command $COMMAND)
+[ -n "${ARGS:-}" ] && cmd_args+=(--args $ARGS)
+
+if az containerapp show -n "$APP" -g "$AZURE_RG" -o none 2>/dev/null; then
+  echo "▶ Updating $APP"
+  if [ ${#secrets[@]} -gt 0 ]; then
+    az containerapp secret set -n "$APP" -g "$AZURE_RG" --secrets "${secrets[@]}" -o none
+  fi
+  az containerapp update -n "$APP" -g "$AZURE_RG" --image "$FULL_IMAGE" \
+    --min-replicas "$MIN" --max-replicas "$MAX" --cpu "$CPU" --memory "$MEMORY" \
+    ${envs[@]:+--set-env-vars "${envs[@]}"} "${cmd_args[@]}" -o none
+else
+  echo "▶ Creating $APP"
+  ingress_args=()
+  [ -n "${PORT:-}" ] && ingress_args=(--ingress "$INGRESS" --target-port "$PORT")
+  az containerapp create -n "$APP" -g "$AZURE_RG" --environment "$AZURE_ENV" \
+    --image "$FULL_IMAGE" --registry-server "$REGISTRY" \
+    --min-replicas "$MIN" --max-replicas "$MAX" --cpu "$CPU" --memory "$MEMORY" \
+    "${ingress_args[@]}" \
+    ${secrets[@]:+--secrets "${secrets[@]}"} ${envs[@]:+--env-vars "${envs[@]}"} \
+    "${cmd_args[@]}" -o none
+fi
+
+if [ -n "${PORT:-}" ]; then
+  fqdn=$(az containerapp show -n "$APP" -g "$AZURE_RG" --query properties.configuration.ingress.fqdn -o tsv)
+  echo "✔ $APP → https://$fqdn"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "- **$APP** → https://$fqdn" >> "$GITHUB_STEP_SUMMARY"; fi
+else
+  echo "✔ $APP (worker, no ingress)"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "- **$APP** (worker)" >> "$GITHUB_STEP_SUMMARY"; fi
+fi
