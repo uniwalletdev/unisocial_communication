@@ -10,19 +10,20 @@ move. They keep running where they are, and the Azure copy uses the same keys.
 ## One-time setup (whole portfolio, ~15 minutes)
 
 1. Activate your Azure subscription with the Microsoft for Startups credits.
-   In Cost Management, add a budget alert (e.g. £20/month).
-2. Open **Azure Cloud Shell** (portal.azure.com → `>_` → Bash). It works from
-   a phone browser. Run:
+   In Cost Management, add a budget alert (e.g. £50/month).
+2. Open **Azure Cloud Shell** (portal.azure.com or the Azure iPhone app →
+   `>_` → Bash) and paste this single line:
    ```bash
-   gh auth login        # optional: lets the script fill in GitHub for you
-   curl -fsSL https://raw.githubusercontent.com/uniwalletdev/barber/azure-prep/azure/bootstrap.sh -o bootstrap.sh
-   bash bootstrap.sh
+   bash <(curl -sL https://raw.githubusercontent.com/uniwalletdev/wayfinder/azure-prep/azure/bootstrap.sh)
    ```
-   This creates the registry, the Container Apps environment, one PostgreSQL
-   server (a database per app) and a passwordless GitHub sign-in. It also
-   sets the `AZURE_*` values on every repo's **azure** environment.
+   No GitHub sign-in is needed. It creates the registry, the Container Apps
+   environment, one PostgreSQL server (a database per app), a Key Vault with
+   the database URLs, and a passwordless sign-in for GitHub. It ends by
+   printing an **AZURE CONFIG** block.
+3. Put those values in `azure/config.env` in each repo (Claude can commit
+   them from a screenshot). They aren't secrets.
 
-## This repo (Settings → Environments → azure)
+## This repo (Settings → Environments → azure → secrets)
 
 | Secret | What |
 |---|---|
