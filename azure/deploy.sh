@@ -56,6 +56,10 @@ parse_env() {
     # Values pasted into Vercel often end in a line break, which arrives as a
     # literal \n and breaks keys like Clerk's. Trim it and trailing spaces.
     while [[ "$val" == *'\n' ]]; do val="${val%\\n}"; done
+    # A value saved with its own quotation marks (KEY="…" pasted into a
+    # dashboard's value box) arrives as \"…\": take the marks off.
+    val="${val//\\\"/\"}"
+    if [[ "$val" =~ ^\"(.*)\"$ ]] || [[ "$val" =~ ^\'(.*)\'$ ]]; then val="${BASH_REMATCH[1]}"; fi
     val="${val%"${val##*[![:space:]]}"}"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     put "$key" "$val"
@@ -71,6 +75,13 @@ for k in ${DROP_KEYS:-}; do unset "VARS[$k]"; done
 if [ -n "${PORT:-}" ]; then put PORT "$PORT"; fi
 
 echo "Variables for $APP (names only): ${ORDER[*]:-none}"
+# Public build values (they ship to every browser anyway): show their shape.
+for k in "${ORDER[@]}"; do
+  [[ -v "VARS[$k]" ]] || continue
+  if [[ "$k" == NEXT_PUBLIC_*KEY* || "$k" == VITE_*KEY* || "$k" == CLERK_PUBLISHABLE_KEY ]]; then
+    v="${VARS[$k]}"; echo "  $k: ${#v} chars, starts '${v:0:12}', ends '${v: -4}'"
+  fi
+done
 
 # ── Build in ACR (no local Docker needed) ────────────────────────────────────
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
