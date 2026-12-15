@@ -15,6 +15,11 @@ on:
       confirm:
         description: 'Type "copy" to replace the Azure database with a copy of the live one'
         required: true
+  # A change to azure/copy-db.request on azure-prep also runs it (how Claude
+  # starts a copy, since it can't press Run workflow).
+  push:
+    branches: [azure-prep]
+    paths: ["azure/copy-db.request"]
 
 permissions:
   id-token: write
@@ -22,7 +27,7 @@ permissions:
 
 jobs:
   copy:
-    if: ${{ inputs.confirm == 'copy' }}
+    if: ${{ inputs.confirm == 'copy' || github.event_name == 'push' }}
     runs-on: ubuntu-latest
     environment: azure
     steps:

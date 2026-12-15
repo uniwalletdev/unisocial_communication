@@ -15,7 +15,8 @@ name: Deploy to Azure
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, azure-prep]
+    paths-ignore: ["azure/copy-db.request"]
 
 permissions:
   id-token: write
