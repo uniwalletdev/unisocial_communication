@@ -53,6 +53,10 @@ parse_env() {
     val="${line#*=}"
     # strip one pair of matching surrounding quotes
     if [[ "$val" =~ ^\"(.*)\"$ ]] || [[ "$val" =~ ^\'(.*)\'$ ]]; then val="${BASH_REMATCH[1]}"; fi
+    # Values pasted into Vercel often end in a line break, which arrives as a
+    # literal \n and breaks keys like Clerk's. Trim it and trailing spaces.
+    while [[ "$val" == *'\n' ]]; do val="${val%\\n}"; done
+    val="${val%"${val##*[![:space:]]}"}"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     put "$key" "$val"
   done <<< "$1"
@@ -65,6 +69,8 @@ if [ -n "${AZURE_REDIS_URL:-}" ]; then put REDIS_URL "$AZURE_REDIS_URL"; fi
 parse_env "${OVERRIDES:-}"
 for k in ${DROP_KEYS:-}; do unset "VARS[$k]"; done
 if [ -n "${PORT:-}" ]; then put PORT "$PORT"; fi
+
+echo "Variables for $APP (names only): ${ORDER[*]:-none}"
 
 # ── Build in ACR (no local Docker needed) ────────────────────────────────────
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
