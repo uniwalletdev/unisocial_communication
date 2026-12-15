@@ -1,0 +1,73 @@
+name: Copy database to Azure
+
+# Copies the live database (Railway) into this app's Azure PostgreSQL database.
+# Safe for the live site: it only READS from the source. It REPLACES what is in
+# the Azure database. Run it once now for testing, and again just before you
+# switch the domain to Azure (pause writes first so nothing is lost).
+#
+# The live database address comes from Key Vault (azure/env-map.env →
+# SOURCE_DATABASE_URL, written by azure/import-env.sh), or from a GitHub secret
+# SOURCE_DATABASE_URL if you set one. The Azure side comes from Key Vault too.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "copy" to replace the Azure database with a copy of the live one'
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  copy:
+    if: ${{ inputs.confirm == 'copy' }}
+    runs-on: ubuntu-latest
+    environment: azure
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load Azure config
+        run: |
+          set -a; . azure/config.env; set +a
+          for k in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_RG AZURE_KV AZURE_PG; do
+            [ -n "${!k:-}" ] || { echo "::error::$k missing from azure/config.env"; exit 1; }
+            echo "$k=${!k}" >> "$GITHUB_ENV"
+          done
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - name: Dump live → restore into Azure
+        env:
+          SRC: ${{ secrets.SOURCE_DATABASE_URL }}
+        run: |
+          set -eu
+          if [ -z "$SRC" ] && [ -f azure/env-map.env ]; then
+            . azure/kv-env.sh
+            spec=$(sed -n 's/^SOURCE_DATABASE_URL=//p' azure/env-map.env | head -1)
+            [ -n "$spec" ] && SRC=$(kv_get "$spec")
+            [ -n "$SRC" ] || echo "::error::No public address for the live database. In Railway, open the Postgres service → Settings → Networking → enable TCP Proxy, then run azure/import-env.sh again."
+          fi
+          [ -n "$SRC" ] || { echo "::error::No source database: run azure/import-env.sh, or add the SOURCE_DATABASE_URL secret"; exit 1; }
+          echo "::add-mask::$SRC"
+          case "$SRC" in *.azure.com*) echo "::error::SOURCE_DATABASE_URL points at Azure, refusing"; exit 1;; esac
+          DST=$(az keyvault secret show --vault-name "$AZURE_KV" -n "db-url-unisocial" --query value -o tsv)
+          echo "::add-mask::$DST"
+          # Let this runner through the Azure Postgres firewall for this run only.
+          ip=$(curl -fsS https://api.ipify.org)
+          rule="gh-copy-$GITHUB_RUN_ID"
+          az postgres flexible-server firewall-rule create -g "$AZURE_RG" --name "$AZURE_PG" --rule-name "$rule" \
+            --start-ip-address "$ip" --end-ip-address "$ip" -o none
+          trap 'az postgres flexible-server firewall-rule delete -g "$AZURE_RG" --name "$AZURE_PG" --rule-name "$rule" --yes -o none' EXIT
+          pg() { docker run --rm -i --network host -v /tmp:/tmp postgres:17 "$@"; }
+          echo "Source tables: $(pg psql "$SRC" -Atc "select count(*) from information_schema.tables where table_schema='public'")"
+          pg pg_dump --format=custom --no-owner --no-privileges --dbname="$SRC" --file=/tmp/db.dump
+          ls -lh /tmp/db.dump
+          # Errors (e.g. an extension Azure hasn't allow-listed) are listed, not fatal.
+          pg pg_restore --no-owner --no-privileges --clean --if-exists --dbname="$DST" /tmp/db.dump 2> /tmp/restore.log || true
+          if [ -s /tmp/restore.log ]; then echo "::warning::pg_restore reported issues:"; cat /tmp/restore.log; fi
+          pg psql "$DST" -qc "analyze"
+          echo "Live row counts:";  pg psql "$SRC" -Atc "select relname, n_live_tup from pg_stat_user_tables order by relname" | head -40
+          echo "Azure row counts:"; pg psql "$DST" -Atc "select relname, n_live_tup from pg_stat_user_tables order by relname" | head -40

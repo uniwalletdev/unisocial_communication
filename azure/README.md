@@ -23,7 +23,15 @@ move. They keep running where they are, and the Azure copy uses the same keys.
 3. Put those values in `azure/config.env` in each repo (Claude can commit
    them from a screenshot). They aren't secrets.
 
-## This repo (Settings → Environments → azure → secrets)
+## This repo's variables
+
+They come from **Azure Key Vault**. `azure/import-env.sh` copies each app's
+variables from Railway and Vercel into Key Vault (no values are shown), and
+`azure/env-map.env` says which Key Vault entry is which. To change a variable,
+change it in Key Vault (portal → Key Vault → Secrets) and redeploy.
+
+A GitHub secret of the same name (Settings → Environments → azure) overrides
+the Key Vault value, if you ever want that:
 
 | Secret | What |
 |---|---|
@@ -31,7 +39,7 @@ move. They keep running where they are, and the Azure copy uses the same keys.
 | `APP_ENV_WEB` | Web variables. Leave out `NEXT_PUBLIC_API_URL` to use the Azure API automatically |
 | `AZURE_REDIS_URL` | Redis for BullMQ (see Redis below) |
 
-**Getting APP_ENV:** paste the service's whole variable list as `.env` text.
+**Getting APP_ENV by hand (only if needed):** paste the service's whole variable list as `.env` text.
 In Railway: service → Variables → **Raw Editor** → copy. In Vercel:
 Project → Settings → Environment Variables → `…` → **Copy .env**, or run
 `vercel env pull`. Leave `DATABASE_URL` as it is: the deploy swaps in the
@@ -44,11 +52,19 @@ service's `https://….azurecontainerapps.io` address. After it's merged to
 `main`, every push to `main` also redeploys Azure, so it stays in step with
 production.
 
+## Copy the data
+
+Actions → **Copy database to Azure** → type `copy`. This reads the live
+database (never writes to it) and replaces the Azure copy. Add the secret
+`SOURCE_DATABASE_URL` first: Railway → Postgres → Variables →
+`DATABASE_PUBLIC_URL`. Run it now for testing, and again at switch-over.
+
 ## Staging vs live
 
 While the `AZURE_LIVE` variable isn't `true`, the Azure copy runs in
 **staging mode**:
-- Not live anywhere yet, so there's nothing to protect. The API, worker and web are all deployed.
+- The worker stays at zero replicas, so scheduled posts aren't published twice. Railway's worker keeps publishing.
+- The Azure web talks to the Azure API.
 
 **Sign-in on the Azure URLs:** Clerk live keys only work on your own domains,
 so signing in on a `*.azurecontainerapps.io` address fails until the domain

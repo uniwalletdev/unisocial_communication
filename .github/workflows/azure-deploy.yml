@@ -65,23 +65,20 @@ jobs:
           # there by azure/import-env.sh). A GitHub secret of the same name wins.
           redis="$AZURE_REDIS_URL_SECRET"
           if [ -f azure/env-map.env ]; then
+            . azure/kv-env.sh
             while IFS='=' read -r key spec; do
               [[ "$key" =~ ^[A-Z_]+$ ]] && [ -n "$spec" ] || continue
-              name="${spec%%#*}"; idx=""
-              [[ "$spec" == *#* ]] && idx="${spec##*#}"
-              val=$(az keyvault secret show --vault-name "$AZURE_KV" -n "$name" --query value -o json | jq -r .)
-              [ -n "$idx" ] && val="$(printf '%s' "$val" | sed -E 's#/[0-9]+$##')/$idx"
-              while IFS= read -r line; do
-                v="${line#*=}"; v="${v#\"}"; v="${v%\"}"
-                [ ${#v} -ge 6 ] && echo "::add-mask::$v"
-              done <<< "$val"
+              [ "$key" = "SOURCE_DATABASE_URL" ] && continue
+              val=$(kv_get "$spec")
+              if [ -z "$val" ]; then echo "::warning::$key: nothing found in Key Vault for $spec"; continue; fi
+              kv_mask "$val"
               if [ "$key" = "AZURE_REDIS_URL" ]; then
                 [ -n "$redis" ] || redis="$val"
               else
                 d="EOF_$RANDOM$RANDOM"
                 { echo "KV_$key<<$d"; printf '%s\n' "$val"; echo "$d"; } >> "$GITHUB_ENV"
               fi
-              echo "Loaded $key from Key Vault ($name)"
+              echo "Loaded $key from Key Vault ($spec)"
             done < <(grep -vE '^[[:space:]]*(#|$)' azure/env-map.env)
           fi
           if [ -n "$redis" ]; then echo "::add-mask::$redis"; echo "AZURE_REDIS_URL=$redis" >> "$GITHUB_ENV"; fi
@@ -106,6 +103,10 @@ jobs:
           ARGS: dist/worker.js
           APP_ENV: ${{ secrets.APP_ENV_API || env.KV_APP_ENV_API }}
         run: |
+          set -euo pipefail
+          # Staging copy: the worker stays at zero replicas, so scheduled posts
+          # aren't published twice (Railway's worker keeps publishing them).
+          [ "$AZURE_LIVE" = "true" ] || export MIN=0
           bash azure/deploy.sh
       - name: Deploy unisocial web
         if: env.SKIP != '1'
@@ -119,17 +120,20 @@ jobs:
           set -euo pipefail
           fqdn() { az containerapp show -n "$1" -g "$AZURE_RG" --query properties.configuration.ingress.fqdn -o tsv; }
           api="https://$(fqdn unisocial-api)"
-          # Point the web app at the Azure API unless APP_ENV_WEB names one.
-          if ! printf '%s\n' "$APP_ENV" | grep -q '^NEXT_PUBLIC_API_URL='; then
+          # Staging web talks to the Azure API; live keeps APP_ENV_WEB's value
+          # (or the Azure API if APP_ENV_WEB names none).
+          if [ "$AZURE_LIVE" != "true" ] || ! printf '%s\n' "$APP_ENV" | grep -q '^NEXT_PUBLIC_API_URL='; then
             export OVERRIDES="NEXT_PUBLIC_API_URL=$api"
           fi
           bash azure/deploy.sh
           web="https://$(fqdn unisocial-web)"
-          # Tell the API where the web app is, unless APP_ENV_API already does.
+          # Tell the API where the web app is: always in staging, and when
+          # live only where APP_ENV_API doesn't say.
           set_api=()
-          printf '%s\n' "$APP_ENV_API" | grep -q '^WEB_PUBLIC_URL=' || set_api+=("WEB_PUBLIC_URL=$web")
-          printf '%s\n' "$APP_ENV_API" | grep -q '^CORS_ORIGINS=' || set_api+=("CORS_ORIGINS=$web")
-          printf '%s\n' "$APP_ENV_API" | grep -q '^API_PUBLIC_URL=' || set_api+=("API_PUBLIC_URL=$api")
+          has() { [ "$AZURE_LIVE" = "true" ] && printf '%s\n' "$APP_ENV_API" | grep -q "^$1="; }
+          has WEB_PUBLIC_URL || set_api+=("WEB_PUBLIC_URL=$web")
+          has CORS_ORIGINS || set_api+=("CORS_ORIGINS=$web")
+          has API_PUBLIC_URL || set_api+=("API_PUBLIC_URL=$api")
           if [ ${#set_api[@]} -gt 0 ]; then
             az containerapp update -n unisocial-api -g "$AZURE_RG" --set-env-vars "${set_api[@]}" -o none
           fi
