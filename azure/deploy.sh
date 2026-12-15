@@ -100,8 +100,16 @@ cmd_args=()
 [ -n "${COMMAND:-}" ] && cmd_args+=(--command $COMMAND)
 [ -n "${ARGS:-}" ] && cmd_args+=(--args $ARGS)
 
+# Use the registry's admin login: the deploy identity may not grant roles,
+# so Azure can't give the app a managed identity with pull rights.
+acr_user=$(az acr credential show -n "$AZURE_ACR" --query username -o tsv)
+acr_pass=$(az acr credential show -n "$AZURE_ACR" --query "passwords[0].value" -o tsv)
+if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::add-mask::$acr_pass"; fi
+
 if az containerapp show -n "$APP" -g "$AZURE_RG" -o none 2>/dev/null; then
   echo "▶ Updating $APP"
+  az containerapp registry set -n "$APP" -g "$AZURE_RG" --server "$REGISTRY" \
+    --username "$acr_user" --password "$acr_pass" -o none
   if [ ${#secrets[@]} -gt 0 ]; then
     az containerapp secret set -n "$APP" -g "$AZURE_RG" --secrets "${secrets[@]}" -o none
   fi
@@ -114,6 +122,7 @@ else
   [ -n "${PORT:-}" ] && ingress_args=(--ingress "$INGRESS" --target-port "$PORT")
   az containerapp create -n "$APP" -g "$AZURE_RG" --environment "$AZURE_ENV" \
     --image "$FULL_IMAGE" --registry-server "$REGISTRY" \
+    --registry-username "$acr_user" --registry-password "$acr_pass" \
     --min-replicas "$MIN" --max-replicas "$MAX" --cpu "$CPU" --memory "$MEMORY" \
     "${ingress_args[@]}" \
     ${secrets[@]:+--secrets "${secrets[@]}"} ${envs[@]:+--env-vars "${envs[@]}"} \
