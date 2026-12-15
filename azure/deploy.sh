@@ -9,7 +9,8 @@
 #   APP_ENV      the service's environment as .env text (KEY=value per line) —
 #                paste it from Railway (Variables → Raw Editor) or Vercel
 # Optional env:
-#   DOCKERFILE   default Dockerfile          CONTEXT   default .
+#   DOCKERFILE   default Dockerfile (path from the repo root, not CONTEXT)
+#   CONTEXT      default .
 #   TARGET       Docker build stage          IMAGE     image name, default $APP
 #   SKIP_BUILD   1 = reuse IMAGE:TAG (another service already built it)
 #   TAG          image tag, default the git commit
@@ -132,8 +133,22 @@ fi
 if [ -n "${PORT:-}" ]; then
   fqdn=$(az containerapp show -n "$APP" -g "$AZURE_RG" --query properties.configuration.ingress.fqdn -o tsv)
   echo "✔ $APP → https://$fqdn"
+  # Check it answers: give a new revision up to ~3 minutes to start.
+  code=000
+  for i in $(seq 1 18); do
+    code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "https://$fqdn${HEALTH_PATH:-/}" || true)
+    case "$code" in 2*|3*|401|403|404) break;; esac
+    sleep 10
+  done
+  echo "HEALTH $APP ${HEALTH_PATH:-/} → HTTP $code"
+  case "$code" in 2*|3*|401|403|404) ;; *)
+    echo "::warning::$APP answered HTTP $code. Recent logs:"
+    az containerapp logs show -n "$APP" -g "$AZURE_RG" --tail 40 --type console --format text 2>&1 | tail -40 || true;;
+  esac
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "- **$APP** → https://$fqdn" >> "$GITHUB_STEP_SUMMARY"; fi
 else
   echo "✔ $APP (worker, no ingress)"
+  sleep 30
+  az containerapp logs show -n "$APP" -g "$AZURE_RG" --tail 15 --type console --format text 2>&1 | tail -15 || true
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "- **$APP** (worker)" >> "$GITHUB_STEP_SUMMARY"; fi
 fi
