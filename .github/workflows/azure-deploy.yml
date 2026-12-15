@@ -83,6 +83,24 @@ jobs:
             done < <(grep -vE '^[[:space:]]*(#|$)' azure/env-map.env)
           fi
           if [ -n "$redis" ]; then echo "::add-mask::$redis"; echo "AZURE_REDIS_URL=$redis" >> "$GITHUB_ENV"; fi
+      - name: Private Redis in the Azure environment
+        if: env.SKIP != '1'
+        run: |
+          set -euo pipefail
+          if [ -n "${AZURE_REDIS_URL:-}" ]; then
+            echo "Using the Redis from Key Vault or a secret"; exit 0
+          fi
+          # One small Redis container, reachable only inside uni-env (TCP).
+          # Not durable: fine for queues and caches while staging.
+          if ! az containerapp show -n uni-redis -g "$AZURE_RG" -o none 2>/dev/null; then
+            az containerapp create -n uni-redis -g "$AZURE_RG" --environment "$AZURE_ENV" \
+              --image docker.io/library/redis:7-alpine \
+              --ingress internal --transport tcp --target-port 6379 --exposed-port 6379 \
+              --min-replicas 1 --max-replicas 1 --cpu 0.25 --memory 0.5Gi -o none \
+              || { echo "::warning::Could not create the private Redis"; exit 0; }
+          fi
+          echo "AZURE_REDIS_URL=redis://uni-redis:6379/3" >> "$GITHUB_ENV"
+          echo "Redis: redis://uni-redis:6379/3"
       - name: Deploy unisocial API
         if: env.SKIP != '1'
         env:
