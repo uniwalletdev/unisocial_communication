@@ -72,6 +72,13 @@ fi
 if [ -n "${AZURE_REDIS_URL:-}" ]; then put REDIS_URL "$AZURE_REDIS_URL"; fi
 parse_env "${OVERRIDES:-}"
 for k in ${DROP_KEYS:-}; do unset "VARS[$k]"; done
+# Never use a value that is still Vercel-encrypted ({"v":"v2",…} in base64).
+for k in "${ORDER[@]}"; do
+  if [[ -v "VARS[$k]" && "${VARS[$k]}" == eyJ2Ijoi* ]]; then
+    echo "::warning::$k is still encrypted from Vercel; left out. Re-run azure/import-env.sh."
+    unset "VARS[$k]"
+  fi
+done
 if [ -n "${PORT:-}" ]; then put PORT "$PORT"; fi
 
 echo "Variables for $APP (names only): ${ORDER[*]:-none}"
