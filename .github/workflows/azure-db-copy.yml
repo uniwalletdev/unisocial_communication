@@ -76,5 +76,16 @@ jobs:
           pg pg_restore --no-owner --no-privileges --clean --if-exists --dbname="$DST" /tmp/db.dump 2> /tmp/restore.log || true
           if [ -s /tmp/restore.log ]; then echo "::warning::pg_restore reported issues:"; cat /tmp/restore.log; fi
           pg psql "$DST" -qc "analyze"
-          echo "Live row counts:";  pg psql "$SRC" -Atc "select relname, n_live_tup from pg_stat_user_tables where schemaname='public' order by relname" | head -60
-          echo "Azure row counts:"; pg psql "$DST" -Atc "select relname, n_live_tup from pg_stat_user_tables where schemaname='public' order by relname" | head -60
+          # Exact row counts, side by side (Railway's own statistics are estimates).
+          q=$(pg psql "$SRC" -Atc "select string_agg(format('select %L, count(*) from public.%I', tablename, tablename), ' union all ' order by tablename) from pg_tables where schemaname='public'")
+          pg psql "$SRC" -At -F'|' -c "$q" | sort > /tmp/src.txt
+          pg psql "$DST" -At -F'|' -c "$q" 2>/dev/null | sort > /tmp/dst.txt || true
+          echo "table | live | azure"
+          join -t'|' -a1 -e'missing' -o '0,1.2,2.2' /tmp/src.txt /tmp/dst.txt | while IFS='|' read -r t a b; do
+            flag=""; [ "$a" = "$b" ] || flag="  ← differs"; echo "$t | $a | $b$flag"
+          done
+          if join -t'|' -a1 -e'missing' -o '0,1.2,2.2' /tmp/src.txt /tmp/dst.txt | awk -F'|' '$2!=$3{d=1} END{exit d}'; then
+            echo "ALL ROW COUNTS MATCH"; echo "- All row counts match" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Some row counts differ (see above)"
+          fi
