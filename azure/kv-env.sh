@@ -40,3 +40,21 @@ kv_mask() {
   done <<< "$1"
   if [ ${#1} -ge 6 ] && [[ "$1" != *$'\n'* ]]; then echo "::add-mask::$1"; fi
 }
+
+# A Postgres URL from a Key Vault entry plus a public address (host:port).
+# Spec: name@host:port. The entry is either a URL (its host is replaced) or a
+# Railway .env (PGUSER, PGPASSWORD, PGDATABASE).
+kv_pg_at() {
+  local name="${1%@*}" addr="${1##*@}" v u p d
+  v=$(az keyvault secret show --vault-name "$AZURE_KV" -n "$name" --query value -o json | jq -r .) || return 1
+  if [[ "$v" == postgres* ]]; then
+    printf '%s' "$v" | sed -E "s#^(.*)@[^@/]+/#\1@$addr/#"
+  else
+    u=$(printf '%s\n' "$v" | sed -n 's/^PGUSER=//p' | head -1); u="${u#\"}"; u="${u%\"}"
+    p=$(printf '%s\n' "$v" | sed -n 's/^PGPASSWORD=//p' | head -1); p="${p#\"}"; p="${p%\"}"
+    d=$(printf '%s\n' "$v" | sed -n 's/^PGDATABASE=//p' | head -1); d="${d#\"}"; d="${d%\"}"
+    python3 -c 'import sys, urllib.parse as q
+u, p, a, d = sys.argv[1:]
+print("postgresql://%s:%s@%s/%s" % (q.quote(u, safe=""), q.quote(p, safe=""), a, d or "railway"), end="")' "$u" "$p" "$addr" "$d"
+  fi
+}
