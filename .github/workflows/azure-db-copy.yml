@@ -68,7 +68,7 @@ jobs:
           az postgres flexible-server firewall-rule create -g "$AZURE_RG" --server-name "$AZURE_PG" --name "$rule" \
             --start-ip-address "$ip" --end-ip-address "$ip" -o none
           trap 'az postgres flexible-server firewall-rule delete -g "$AZURE_RG" --server-name "$AZURE_PG" --name "$rule" --yes -o none' EXIT
-          pg() { docker run --rm -i --network host -v /tmp:/tmp postgres:17 "$@"; }
+          pg() { docker run --rm -i --network host -v /tmp:/tmp postgres:18 "$@"; }
           echo "Source tables (public): $(pg psql "$SRC" -Atc "select count(*) from information_schema.tables where table_schema='public'")"
           pg pg_dump --format=custom --no-owner --no-privileges $dump_opts --dbname="$SRC" --file=/tmp/db.dump
           ls -lh /tmp/db.dump
