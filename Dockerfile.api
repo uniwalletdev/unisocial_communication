@@ -1,0 +1,37 @@
+# UniSocial API + worker (Fastify, Prisma, BullMQ) — one image, two roles.
+# Build context is the monorepo root.
+#
+# Build:  docker build -f Dockerfile.api -t unisocial-api .
+# API:    docker run -p 4000:4000 --env-file apps/api/.env unisocial-api
+# Worker: docker run --env-file apps/api/.env unisocial-api node dist/worker.js
+#
+# The API applies pending Prisma migrations on start (start:prod). Run the
+# worker as a second container from the same image, with no ingress.
+# Needs DATABASE_URL (Postgres) and REDIS_URL (Redis, for BullMQ).
+
+FROM node:22-slim AS build
+RUN corepack enable \
+  && apt-get update -y && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY apps/api/prisma apps/api/prisma
+COPY apps/api/prisma.config.ts apps/api/
+RUN pnpm install --frozen-lockfile --filter @unisocial/api...
+COPY apps/api apps/api
+RUN pnpm --filter @unisocial/api build
+
+FROM node:22-slim
+RUN corepack enable \
+  && apt-get update -y && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production PORT=4000
+WORKDIR /app
+# The prisma CLI (a dev dependency) stays in: start:prod runs migrate deploy.
+COPY --from=build --chown=node:node /app /app
+WORKDIR /app/apps/api
+USER node
+EXPOSE 4000
+CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && exec node dist/server.js"]

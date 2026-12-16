@@ -1,0 +1,158 @@
+name: Deploy to Azure
+
+# Builds this repo's services in Azure Container Registry and deploys them to
+# Azure Container Apps, alongside the live Railway/Vercel deployment.
+#
+# Runs on demand (Actions → Deploy to Azure → Run workflow) and on every push to
+# main once Azure is set up, so the Azure copy keeps pace with production.
+# Until azure/config.env is filled in it skips itself. Setup: azure/README.md.
+#
+# STAGING vs LIVE: while the GitHub environment variable AZURE_LIVE is not
+# "true", the safety switches below keep the Azure copy from doing anything
+# that would double up with production (sending emails, trading, ...). Set
+# AZURE_LIVE=true only when you switch the domain over and stop Railway.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, azure-prep]
+    paths-ignore: ["azure/copy-db.request"]
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: azure-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: azure
+    env:
+      DB_NAME: "unisocial"
+      AZURE_LIVE: ${{ vars.AZURE_LIVE }}
+      AZURE_DATABASE_URL_SECRET: ${{ secrets.AZURE_DATABASE_URL }}
+      AZURE_REDIS_URL_SECRET: ${{ secrets.AZURE_REDIS_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load Azure config (azure/config.env)
+        run: |
+          if [ -f azure/config.env ]; then set -a; . azure/config.env; set +a; fi
+          for k in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_RG AZURE_ACR AZURE_ENV AZURE_KV AZURE_PG; do
+            echo "$k=${!k:-}" >> "$GITHUB_ENV"
+          done
+          if [ -z "${AZURE_CLIENT_ID:-}" ]; then
+            echo "::notice::Azure isn't set up for this repo yet (azure/config.env is empty). Skipping."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+      - uses: azure/login@v2
+        if: env.SKIP != '1'
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - name: Azure CLI extension + database URL
+        if: env.SKIP != '1'
+        run: |
+          az extension add -n containerapp --upgrade -y --only-show-errors
+          url="$AZURE_DATABASE_URL_SECRET"
+          if [ -z "$url" ] && [ -n "$DB_NAME" ]; then
+            url=$(az keyvault secret show --vault-name "$AZURE_KV" -n "db-url-$DB_NAME" --query value -o tsv)
+          fi
+          if [ -n "$url" ]; then echo "::add-mask::$url"; echo "AZURE_DATABASE_URL=$url" >> "$GITHUB_ENV"; fi
+          # App variables from Key Vault, as azure/env-map.env names them (put
+          # there by azure/import-env.sh). A GitHub secret of the same name wins.
+          redis="$AZURE_REDIS_URL_SECRET"
+          if [ -f azure/env-map.env ]; then
+            . azure/kv-env.sh
+            while IFS='=' read -r key spec; do
+              [[ "$key" =~ ^[A-Z_]+$ ]] && [ -n "$spec" ] || continue
+              [ "$key" = "SOURCE_DATABASE_URL" ] && continue
+              val=$(kv_get "$spec")
+              if [ -z "$val" ]; then echo "::warning::$key: nothing found in Key Vault for $spec"; continue; fi
+              kv_mask "$val"
+              if [ "$key" = "AZURE_REDIS_URL" ]; then
+                [ -n "$redis" ] || redis="$val"
+              else
+                d="EOF_$RANDOM$RANDOM"
+                { echo "KV_$key<<$d"; printf '%s\n' "$val"; echo "$d"; } >> "$GITHUB_ENV"
+              fi
+              echo "Loaded $key from Key Vault ($spec)"
+            done < <(grep -vE '^[[:space:]]*(#|$)' azure/env-map.env)
+          fi
+          if [ -n "$redis" ]; then echo "::add-mask::$redis"; echo "AZURE_REDIS_URL=$redis" >> "$GITHUB_ENV"; fi
+      - name: Private Redis in the Azure environment
+        if: env.SKIP != '1'
+        run: |
+          set -euo pipefail
+          if [ -n "${AZURE_REDIS_URL:-}" ]; then
+            echo "Using the Redis from Key Vault or a secret"; exit 0
+          fi
+          # One small Redis container, reachable only inside uni-env (TCP).
+          # Not durable: fine for queues and caches while staging.
+          if ! az containerapp show -n uni-redis -g "$AZURE_RG" -o none 2>/dev/null; then
+            az containerapp create -n uni-redis -g "$AZURE_RG" --environment "$AZURE_ENV" \
+              --image docker.io/library/redis:7-alpine \
+              --ingress internal --transport tcp --target-port 6379 --exposed-port 6379 \
+              --min-replicas 1 --max-replicas 1 --cpu 0.25 --memory 0.5Gi -o none \
+              || { echo "::warning::Could not create the private Redis"; exit 0; }
+          fi
+          echo "AZURE_REDIS_URL=redis://uni-redis:6379/3" >> "$GITHUB_ENV"
+          echo "Redis: redis://uni-redis:6379/3"
+      - name: Deploy unisocial API
+        if: env.SKIP != '1'
+        env:
+          APP: unisocial-api
+          DOCKERFILE: Dockerfile.api
+          PORT: 4000
+          APP_ENV: ${{ secrets.APP_ENV_API || env.KV_APP_ENV_API }}
+        run: |
+          bash azure/deploy.sh
+      - name: Deploy unisocial worker
+        if: env.SKIP != '1'
+        env:
+          APP: unisocial-worker
+          IMAGE: unisocial-api
+          SKIP_BUILD: 1
+          MIN: 1
+          MAX: 1
+          COMMAND: node
+          ARGS: dist/worker.js
+          APP_ENV: ${{ secrets.APP_ENV_API || env.KV_APP_ENV_API }}
+        run: |
+          set -euo pipefail
+          # Staging copy: the worker stays at zero replicas, so scheduled posts
+          # aren't published twice (Railway's worker keeps publishing them).
+          [ "$AZURE_LIVE" = "true" ] || export MIN=0
+          bash azure/deploy.sh
+      - name: Deploy unisocial web
+        if: env.SKIP != '1'
+        env:
+          APP: unisocial-web
+          DOCKERFILE: Dockerfile.web
+          PORT: 3000
+          APP_ENV: ${{ secrets.APP_ENV_WEB || env.KV_APP_ENV_WEB }}
+          APP_ENV_API: ${{ secrets.APP_ENV_API || env.KV_APP_ENV_API }}
+        run: |
+          set -euo pipefail
+          fqdn() { az containerapp show -n "$1" -g "$AZURE_RG" --query properties.configuration.ingress.fqdn -o tsv; }
+          api="https://$(fqdn unisocial-api)"
+          # Staging web talks to the Azure API; live keeps APP_ENV_WEB's value
+          # (or the Azure API if APP_ENV_WEB names none).
+          if [ "$AZURE_LIVE" != "true" ] || ! printf '%s\n' "$APP_ENV" | grep -q '^NEXT_PUBLIC_API_URL='; then
+            export OVERRIDES="NEXT_PUBLIC_API_URL=$api"
+          fi
+          bash azure/deploy.sh
+          web="https://$(fqdn unisocial-web)"
+          # Tell the API where the web app is: always in staging, and when
+          # live only where APP_ENV_API doesn't say.
+          set_api=()
+          has() { [ "$AZURE_LIVE" = "true" ] && printf '%s\n' "$APP_ENV_API" | grep -q "^$1="; }
+          has WEB_PUBLIC_URL || set_api+=("WEB_PUBLIC_URL=$web")
+          has CORS_ORIGINS || set_api+=("CORS_ORIGINS=$web")
+          has API_PUBLIC_URL || set_api+=("API_PUBLIC_URL=$api")
+          if [ ${#set_api[@]} -gt 0 ]; then
+            az containerapp update -n unisocial-api -g "$AZURE_RG" --set-env-vars "${set_api[@]}" -o none
+          fi
