@@ -46,7 +46,7 @@ const EnvSchema = z.object({
   X_CLIENT_ID: z.string().optional(),
   X_CLIENT_SECRET: z.string().optional(),
   ENABLE_SANDBOX_PLATFORM: bool,
-  /** closed = staff add clients; invite = people need an invite link; open = anyone (needs email and Stripe set up). */
+  /** closed = staff add clients; invite = people need an invite link; open = anyone (needs Clerk, or email and Stripe). */
   SIGNUP_MODE: z.enum(["closed", "invite", "open"]).default("invite"),
   /** Clerk: customer sign-in and sign-up. Without it, customers use the built-in email and password login. */
   CLERK_SECRET_KEY: z.string().trim().optional(),

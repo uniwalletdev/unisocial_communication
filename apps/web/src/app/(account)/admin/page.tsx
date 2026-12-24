@@ -40,7 +40,7 @@ export default function AdminPage() {
     <div className="space-y-6">
       <PageHeader title="Back office" subtitle={`Sign-up is ${SIGNUP[o.setup.signup]}. Updates every minute.`} action={<InviteButton />} />
       {error && <Alert>{error}</Alert>}
-      {missing && <Alert kind="info">Not set up yet: {missing}. {o.setup.wantsOpen ? "Sign-up stays invite-only until this is done." : "You'll need this before opening sign-up to everyone."}</Alert>}
+      {missing && <Alert kind="info">Not set up yet: {missing}. {o.setup.signup === "open" ? "People can join, but can't pay or connect accounts until payments are ready." : o.setup.wantsOpen ? "Sign-up stays invite-only until this is done." : "You'll need this before opening sign-up to everyone."}</Alert>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Monthly income" value={money(t.monthlyIncomeMinor, "GBP")} sub="Paying plans, before fees and tax" />
         <Stat label="Paying" value={t.paying} sub={t.paymentFailed ? `${t.paymentFailed} with a failed payment` : undefined} />

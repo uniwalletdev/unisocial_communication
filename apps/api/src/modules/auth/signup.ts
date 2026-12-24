@@ -27,16 +27,19 @@ const Timezone = z.string().max(60).refine(validZone, "Unknown timezone").defaul
 
 interface Pending { businessName: string; name: string; email: string; passwordHash: string; currency: string; timezone: string; invite?: string }
 
-/** Opening to everyone needs confirmed emails and card payment, otherwise anyone could run up AI costs. */
+/**
+ * Opening to everyone needs confirmed emails and a limit on AI costs. Clerk confirms emails itself, and people who
+ * join without an invite stay on the free limits until they pay. The built-in sign-up needs our own email and Stripe.
+ */
 export function signupMode(): "closed" | "invite" | "open" {
-  return config.SIGNUP_MODE === "open" && !(mailConfigured() && billingConfigured()) ? "invite" : config.SIGNUP_MODE;
+  return config.SIGNUP_MODE === "open" && !clerkEnabled() && !(mailConfigured() && billingConfigured()) ? "invite" : config.SIGNUP_MODE;
 }
 
 const badLink = (what: string) => new AppError(400, "link_expired", `This ${what} link has expired or was already used. Please ask for a new one.`);
 
 export const signupRoutes: FastifyPluginAsyncZod = async (app) => {
   if (config.SIGNUP_MODE === "open" && signupMode() !== "open") {
-    app.log.warn("SIGNUP_MODE is open, but email or Stripe isn't set up – staying invite-only until both are");
+    app.log.warn("SIGNUP_MODE is open, but neither Clerk nor email and Stripe are set up – staying invite-only");
   }
   const session = (user: Parameters<typeof publicUser>[0], tenantId: string) =>
     ({ token: app.jwt.sign({ sub: user.id, role: user.platformRole }), user: publicUser(user), tenantId });
@@ -124,7 +127,8 @@ export const signupRoutes: FastifyPluginAsyncZod = async (app) => {
       if (invite ? !(await takeOneTimeLink("invite", invite)) : mode !== "open") {
         throw invite ? badLink("invite") : forbidden("UniSocial is invite-only at the moment. Please ask for an invite.");
       }
-      const tenant = await createBusinessFor(req.user.sub, { ...b, billed: billingConfigured() });
+      // Unbilled means no limits, so only people we invited can have that while Stripe isn't set up.
+      const tenant = await createBusinessFor(req.user.sub, { ...b, billed: !invite || billingConfigured() });
       return { tenantId: tenant.id };
     } finally {
       await forgetPeriod(once);

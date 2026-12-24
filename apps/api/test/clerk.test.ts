@@ -12,7 +12,7 @@ const stranger = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const original = { ...config };
 const people: Record<string, { email: string; verified?: boolean }> = {
   user_ola: { email: "Ola@clerk.test" }, user_client: { email: "client@clerk.test" }, user_new: { email: "new@clerk.test" },
-  user_team: { email: "team@clerk.test" }, user_fake: { email: "client@clerk.test", verified: false },
+  user_walkin: { email: "walkin@clerk.test" }, user_team: { email: "team@clerk.test" }, user_fake: { email: "client@clerk.test", verified: false },
 };
 let app: FastifyInstance;
 
@@ -93,6 +93,21 @@ describe("customers with Clerk", () => {
     expect((await get("/v1/auth/me", t)).json().memberships[0].role).toBe("OWNER");
     expect((await post("/v1/auth/business", { ...form, invite: await invite() }, t)).statusCode).toBe(409);
     expect((await post("/v1/auth/business", { ...form, invite: code }, clerkToken("user_team"))).statusCode).toBe(400);
+  });
+
+  it("lets anyone open a business when sign-up is open, on the free limits even before Stripe is set up", async () => {
+    config.SIGNUP_MODE = "open";
+    try {
+      expect((await app.inject({ method: "GET", url: "/v1/auth/signup", remoteAddress: ip() })).json()).toEqual({ mode: "open", allowed: true });
+      const t = clerkToken("user_walkin");
+      const form = { businessName: "Walk In", currency: "GBP", acceptTerms: true };
+      const res = await post("/v1/auth/business", form, t);
+      expect(res.statusCode).toBe(200);
+      const { tenantId } = res.json();
+      expect((await get(`/v1/tenants/${tenantId}/billing`, t)).json()).toMatchObject({ status: "NONE", ai: { used: 0, limit: 3 }, available: false });
+      expect((await post("/v1/auth/business", form, t)).statusCode).toBe(409);
+      expect((await get("/v1/admin/overview", t)).statusCode).toBe(403);
+    } finally { config.SIGNUP_MODE = "invite"; }
   });
 
   it("matches a team member added by email, with no password needed", async () => {
