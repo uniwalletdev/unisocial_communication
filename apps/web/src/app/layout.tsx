@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "UniSocial – Back Office",
+  title: "UniSocial",
   description: "Connect every social account, publish everywhere and turn posts into sales.",
 };
 

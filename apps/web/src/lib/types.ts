@@ -3,6 +3,7 @@ export interface Me { id: string; email: string; name: string; platformRole: "AD
 export interface Tenant {
   id: string; name: string; slug: string; industry: string | null; country: string | null; currency: string; timezone: string;
   status: string; plan: string; storeSettings?: StoreSettings | null; autopilotLevel: "MANUAL" | "ASSISTED" | "AUTOPILOT"; modules: string[]; whatsappNumber: string | null;
+  billingStatus: "NONE" | "TRIALING" | "ACTIVE" | "PAST_DUE" | "CANCELED" | null; trialEndsAt: string | null; billingEndsAt: string | null; trialUsed: boolean;
   brand?: Brand | null; myRole?: Role; counts?: Record<string, number>;
 }
 export interface Brand { description: string | null; audience: string | null; toneOfVoice: string | null; primaryColor: string | null; logoUrl: string | null; keywords: string[]; bannedWords: string[]; hashtags: string[] }

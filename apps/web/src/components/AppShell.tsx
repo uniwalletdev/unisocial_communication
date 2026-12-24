@@ -25,7 +25,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (!me) return <Spinner />;
 
-  const nav = [{ href: "/clients", label: isStaff(me) ? "Clients" : "My brands" }];
+  const nav = isStaff(me)
+    ? [{ href: "/admin", label: "Back office" }, { href: "/clients", label: "Clients" }]
+    : [{ href: "/clients", label: "My business" }];
+  const signOut = () => { auth.clear(); router.replace("/login"); };
   return (
     <MeContext.Provider value={me}>
       <div className="flex min-h-screen">
@@ -44,10 +47,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="border-t border-line p-4 text-xs">
             <div className="font-medium">{me.name}</div>
             <div className="truncate text-muted">{me.email}</div>
-            <button className="mt-2 text-brand-600 hover:underline" onClick={() => { auth.clear(); router.replace("/login"); }}>Sign out</button>
+            <button className="mt-2 text-brand-600 hover:underline" onClick={signOut}>Sign out</button>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 px-4 py-6 md:px-8">{children}</main>
+        <div className="min-w-0 flex-1">
+          <header className="flex items-center gap-4 border-b border-line bg-white px-4 py-3 text-sm md:hidden">
+            {nav.map((n) => <Link key={n.href} href={n.href} className={pathname.startsWith(n.href) ? "font-medium text-brand-700" : "text-muted"}>{n.label}</Link>)}
+            <button className="ml-auto text-brand-600" onClick={signOut}>Sign out</button>
+          </header>
+          <main className="min-w-0 px-4 py-6 md:px-8">{children}</main>
+        </div>
       </div>
     </MeContext.Provider>
   );

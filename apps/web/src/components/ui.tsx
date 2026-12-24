@@ -53,6 +53,7 @@ const STATUS_STYLE: Record<string, string> = {
   PUBLISHED: "bg-emerald-50 text-emerald-700", PAID: "bg-emerald-50 text-emerald-700", CONNECTED: "bg-emerald-50 text-emerald-700", ACTIVE: "bg-emerald-50 text-emerald-700",
   APPROVED: "bg-brand-50 text-brand-700", SCHEDULED: "bg-brand-50 text-brand-700", QUEUED: "bg-brand-50 text-brand-700", PUBLISHING: "bg-brand-50 text-brand-700",
   PENDING_APPROVAL: "bg-amber-50 text-amber-800", PENDING: "bg-amber-50 text-amber-800", ONBOARDING: "bg-amber-50 text-amber-800", PARTIALLY_PUBLISHED: "bg-amber-50 text-amber-800",
+  TRIALING: "bg-brand-50 text-brand-700", MANAGED: "bg-gray-100 text-gray-700", NONE: "bg-gray-100 text-gray-700", PAST_DUE: "bg-red-50 text-red-700", CANCELED: "bg-gray-100 text-gray-600",
   FAILED: "bg-red-50 text-red-700", REJECTED: "bg-red-50 text-red-700", EXPIRED: "bg-red-50 text-red-700", ERROR: "bg-red-50 text-red-700", CANCELLED: "bg-gray-100 text-gray-600",
 };
 export function Badge({ children, tone }: { children: ReactNode; tone?: string }) {

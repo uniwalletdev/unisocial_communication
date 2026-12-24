@@ -34,6 +34,7 @@ model User {
   name         String
   passwordHash String
   platformRole PlatformRole @default(NONE)
+  passwordChangedAt DateTime? // sign-ins from before this moment stop working
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
@@ -84,6 +85,15 @@ enum ServiceModule {
   REPORT
 }
 
+// Only set for businesses that signed up by themselves. Null = managed by the platform team, no online billing.
+enum BillingStatus {
+  NONE     // signed up, no card yet
+  TRIALING // card added, free days running
+  ACTIVE
+  PAST_DUE // a payment failed; Stripe is retrying
+  CANCELED
+}
+
 model Tenant {
   id             String          @id @default(cuid())
   name           String
@@ -99,6 +109,12 @@ model Tenant {
   whatsappNumber String? // E.164 without '+', e.g. 2348012345678
   // Storefront ordering rules: { askEventDetails, minNoticeDays, maxOrdersPerDay, depositPercent, deliveryInfo, terms }
   storeSettings  Json?
+  billingStatus        BillingStatus?
+  stripeCustomerId     String?   @unique
+  stripeSubscriptionId String?   @unique
+  trialUsed            Boolean   @default(false)
+  trialEndsAt          DateTime?
+  billingEndsAt        DateTime? // set when they cancel: access runs until then
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 

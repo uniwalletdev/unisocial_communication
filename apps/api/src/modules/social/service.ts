@@ -1,6 +1,7 @@
 import type { SocialAccount } from "../../generated/prisma/client.js";
 import { decrypt, encrypt } from "../../lib/crypto.js";
 import { prisma } from "../../lib/prisma.js";
+import { accountLimit } from "../billing/access.js";
 import { getProvider } from "./providers/index.js";
 import { ProviderError, type AccountCredentials, type ConnectedProfile } from "./providers/types.js";
 
@@ -47,6 +48,14 @@ export async function markExpired(accountId: string, error: string) {
 }
 
 export async function upsertConnectedProfiles(tenantId: string, profiles: ConnectedProfile[]) {
+  const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+  const existing = await prisma.socialAccount.findMany({ where: { tenantId }, select: { platform: true, externalId: true } });
+  const known = new Set(existing.map((a) => `${a.platform}:${a.externalId}`));
+  const added = profiles.filter((p) => !known.has(`${p.platform}:${p.externalId}`)).length;
+  const limit = accountLimit(tenant);
+  if (added && known.size + added > limit) {
+    throw new Error(`your plan allows ${limit} social accounts and you have ${known.size}. Pick fewer when you approve, disconnect one, or choose a bigger plan.`);
+  }
   const saved = [];
   for (const p of profiles) {
     const data = {

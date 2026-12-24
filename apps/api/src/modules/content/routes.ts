@@ -5,6 +5,7 @@ import { audit } from "../../lib/audit.js";
 import { badRequest } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { tenantContext } from "../../plugins/auth.js";
+import { requireSubscription } from "../billing/access.js";
 import { dequeuePublish } from "../publishing/queue.js";
 import { assertEditable, createContent, loadContent, refreshContentStatus, scheduleContent } from "./service.js";
 
@@ -18,7 +19,7 @@ const ContentBody = z.object({
   title: z.string().min(1).max(200),
   caption: z.string().min(1).max(63206),
   hashtags: z.array(z.string()).max(30).optional(),
-  mediaUrls: z.array(z.string().url()).max(10).optional(),
+  mediaUrls: z.array(z.url({ protocol: /^https?$/ })).max(10).optional(),
   reelScript: z.string().max(10000).nullable().optional(),
   productId: z.string().nullable().optional(),
   campaignId: z.string().nullable().optional(),
@@ -147,6 +148,7 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   }, async (req) => {
     const ctx = await tenantContext(req, req.params.tenantId, { minRole: "MANAGER", module: "PUBLISH" });
+    requireSubscription(ctx.tenant);
     const when = req.body.scheduledAt ?? new Date();
     if (when.getTime() < Date.now() - 60_000) throw badRequest("scheduledAt is in the past");
     const jobs = await scheduleContent(ctx.tenant, ctx.userId, req.params.contentId, req.body.accountIds, when);

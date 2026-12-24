@@ -14,7 +14,7 @@ const MODULES = [
   { id: "REPORT", label: "Report", desc: "Posts → traffic → sales" },
 ];
 const PLAN_MODULES: Record<string, string[]> = {
-  STARTER: ["PUBLISH", "REPORT"], GROWTH: ["PUBLISH", "REPORT", "CREATE", "SELL"],
+  STARTER: ["PUBLISH", "REPORT", "CREATE"], GROWTH: ["PUBLISH", "REPORT", "CREATE", "SELL"],
   PRO: ["PUBLISH", "REPORT", "CREATE", "SELL", "GROW"], AGENCY: ["PUBLISH", "REPORT", "CREATE", "SELL", "GROW"],
 };
 const list = (v: FormDataEntryValue | null) => String(v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -58,15 +58,15 @@ export default function SettingsPage() {
             name: f.get("name"), autopilotLevel: f.get("autopilotLevel"), modules,
             whatsappNumber: String(f.get("whatsapp") || "").replace(/\D/g, "") || null, timezone: f.get("timezone"),
           };
-          if (staff) { body.plan = f.get("plan"); body.status = f.get("status"); }
+          if (staff) { body.status = f.get("status"); if (tenant.billingStatus === null) body.plan = f.get("plan"); }
           run(() => api(`/v1/tenants/${tenant.id}`, { method: "PATCH", body }), "Settings saved");
         }}>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Business name"><Input name="name" defaultValue={tenant.name} disabled={!owner} /></Field>
             <Field label="WhatsApp number" hint="With country code, e.g. +44 7700 900123"><Input name="whatsapp" defaultValue={tenant.whatsappNumber ?? ""} disabled={!owner} /></Field>
             <Field label="Timezone"><Input name="timezone" defaultValue={tenant.timezone} disabled={!owner} /></Field>
-            <Field label="Plan" hint={staff ? undefined : "Managed by your account team"}>
-              <Select name="plan" defaultValue={tenant.plan} disabled={!staff} onChange={(e) => setModules((m) => m.filter((x) => (PLAN_MODULES[e.target.value] ?? []).includes(x)))}>
+            <Field label="Plan" hint={tenant.billingStatus ? "Changed under Plan & billing" : staff ? undefined : "Managed by your account team"}>
+              <Select name="plan" key={tenant.plan} defaultValue={tenant.plan} disabled={!staff || tenant.billingStatus !== null} onChange={(e) => setModules((m) => m.filter((x) => (PLAN_MODULES[e.target.value] ?? []).includes(x)))}>
                 {Object.keys(PLAN_MODULES).map((p) => <option key={p} value={p}>{p.toLowerCase()}</option>)}
               </Select>
             </Field>
@@ -96,6 +96,13 @@ export default function SettingsPage() {
             </div>
           </div>
           {owner && <Button>Save settings</Button>}
+          {staff && ["NONE", "CANCELED"].includes(tenant.billingStatus ?? "") && (
+            <Button type="button" variant="secondary" className="ml-2" onClick={() => {
+              if (confirm(`Give ${tenant.name} free access? They won't be asked to pay online, and AI limits won't apply.`)) {
+                run(() => api(`/v1/tenants/${tenant.id}`, { method: "PATCH", body: { complimentary: true } }), "They now have free access");
+              }
+            }}>Give free access</Button>
+          )}
         </form>
       </Card>
 

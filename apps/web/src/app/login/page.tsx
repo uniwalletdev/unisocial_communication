@@ -38,7 +38,7 @@ export default function LoginPage() {
         <Field label="Email"><Input name="email" type="email" autoComplete="email" required /></Field>
         <Field label="Password"><Input name="password" type="password" autoComplete="current-password" required /></Field>
         <Button className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
-        <p className="text-center text-xs text-muted">First time setting up? <Link href="/setup" className="text-brand-600 hover:underline">Create the admin account</Link></p>
+        <p className="flex justify-between text-xs"><Link href="/forgot" className="text-brand-600 hover:underline">Forgot your password?</Link><Link href="/signup" className="text-brand-600 hover:underline">Create an account</Link></p>
       </form>
     </div>
   );

@@ -1,4 +1,5 @@
 import { config } from "../../../config.js";
+import { safeDownload } from "../../../lib/safe-download.js";
 import { http, expiresIn, isVideoUrl, ProviderError, type SocialProvider, type OAuthTokens } from "./types.js";
 
 // YouTube Data API v3 – Shorts/videos via resumable upload.
@@ -50,9 +51,11 @@ export const youtubeProvider: SocialProvider = {
   },
   async publish(acc, input) {
     const videoUrl = input.mediaUrls.find(isVideoUrl)!;
-    const src = await fetch(videoUrl);
-    if (!src.ok || !src.body) throw new ProviderError(`Could not download video (${src.status})`, src.status >= 500);
-    const bytes = Buffer.from(await src.arrayBuffer());
+    const src = await safeDownload(videoUrl, { maxBytes: 256 * 1024 * 1024 }).catch((e: Error) => {
+      throw new ProviderError(`Could not download video: ${e.message}`);
+    });
+    if (src.status !== 200) throw new ProviderError(`Could not download video (${src.status})`, src.status >= 500);
+    const bytes = new Uint8Array(src.body);
     const isShort = input.type === "REEL";
     const title = (input.title + (isShort ? " #Shorts" : "")).slice(0, 100);
     const init = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
@@ -60,7 +63,7 @@ export const youtubeProvider: SocialProvider = {
       headers: {
         Authorization: `Bearer ${acc.accessToken}`,
         "Content-Type": "application/json; charset=UTF-8",
-        "X-Upload-Content-Type": src.headers.get("content-type") ?? "video/mp4",
+        "X-Upload-Content-Type": src.contentType ?? "video/mp4",
         "X-Upload-Content-Length": String(bytes.length),
       },
       body: JSON.stringify({ snippet: { title, description: input.caption.slice(0, 5000) }, status: { privacyStatus: "public", selfDeclaredMadeForKids: false } }),
