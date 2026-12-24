@@ -14,6 +14,7 @@ export const PUBLISH_JOB_OPTS = {
 
 let publishQueue: Queue | undefined;
 let maintenanceQueue: Queue | undefined;
+let sharedRedis: Redis | undefined;
 // BullMQ never closes a connection it was handed, so we track and close them ourselves.
 const connections: Redis[] = [];
 const connect = () => {
@@ -30,6 +31,12 @@ export function getPublishQueue() {
 export function getMaintenanceQueue() {
   maintenanceQueue ??= new Queue(MAINTENANCE_QUEUE, { connection: connect() });
   return maintenanceQueue;
+}
+
+/** Plain Redis connection for small short-lived records (e.g. connect links). */
+export function getRedis() {
+  sharedRedis ??= connect();
+  return sharedRedis;
 }
 
 /** Queue (or re-queue) a publish job to run at its scheduled time. */
@@ -53,4 +60,5 @@ export async function closeQueues() {
   await Promise.all([publishQueue?.close(), maintenanceQueue?.close()]);
   await Promise.all(connections.splice(0).map((c) => c.quit().catch(() => c.disconnect())));
   publishQueue = maintenanceQueue = undefined;
+  sharedRedis = undefined;
 }

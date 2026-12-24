@@ -6,6 +6,7 @@ import { hasZodFastifySchemaValidationErrors, serializerCompiler, validatorCompi
 import { config } from "./config.js";
 import { Prisma } from "./generated/prisma/client.js";
 import { AppError } from "./lib/errors.js";
+import { corsOrigins } from "./lib/origins.js";
 import { prisma } from "./lib/prisma.js";
 import { aiRoutes } from "./modules/ai/routes.js";
 import { analyticsRoutes } from "./modules/analytics/routes.js";
@@ -18,18 +19,6 @@ import { contentRoutes } from "./modules/content/routes.js";
 import { socialRoutes } from "./modules/social/routes.js";
 import { tenantRoutes } from "./modules/tenants/routes.js";
 import authPlugin from "./plugins/auth.js";
-
-/**
- * CORS_ORIGINS is a comma-separated list. Entries may use a wildcard, e.g.
- * "https://*.vercel.app" to allow Vercel preview deployments. Trailing slashes are ignored.
- */
-export function corsOrigins(list: string): (string | RegExp)[] {
-  return list
-    .split(",")
-    .map((s) => s.trim().replace(/\/+$/, ""))
-    .filter(Boolean)
-    .map((o) => (o.includes("*") ? new RegExp(`^${o.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[a-z0-9-]+")}$`, "i") : o));
-}
 
 export async function buildApp(opts: { logger?: boolean } = {}) {
   const app = Fastify({
