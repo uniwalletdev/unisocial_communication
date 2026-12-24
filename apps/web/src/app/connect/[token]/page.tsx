@@ -1,6 +1,7 @@
 "use client";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { Wordmark } from "@/components/Brand";
 import { Alert, Button, Spinner } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { PLATFORM_LABEL } from "@/lib/format";
@@ -37,11 +38,11 @@ function ConnectInner() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center px-4 py-10">
-      <div className="w-full max-w-md space-y-5 rounded-2xl border border-line bg-white p-6 sm:p-8">
+    <main className="night grid place-items-center px-4 py-10">
+      <div className="w-full max-w-md space-y-5 glass rounded-[1.75rem] p-6 sm:p-8">
         <div>
-          <div className="mb-4 grid h-9 w-9 place-items-center rounded-lg bg-brand-500 text-sm font-semibold text-white">US</div>
-          <h1 className="text-lg font-semibold">{info ? `Connect ${info.businessName}'s accounts` : "Connect your accounts"}</h1>
+          <div className="mb-5"><Wordmark /></div>
+          <h1 className="text-3xl font-bold leading-tight tracking-tight">{info ? `Connect ${info.businessName}'s accounts` : "Connect your accounts"}</h1>
           <p className="mt-1 text-sm text-muted">You&apos;ll sign in on the network&apos;s own website and choose what to approve. Your password is never shared with UniSocial.</p>
         </div>
 
@@ -83,5 +84,5 @@ function ConnectInner() {
 }
 
 export default function ConnectPage() {
-  return <Suspense fallback={<Spinner />}><ConnectInner /></Suspense>;
+  return <Suspense fallback={<div className="night" />}><ConnectInner /></Suspense>;
 }

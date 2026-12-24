@@ -64,4 +64,4 @@ function Signup() {
     </AuthCard>
   );
 }
-export default function SignupPage() { return <Suspense fallback={<Spinner />}><Signup /></Suspense>; }
+export default function SignupPage() { return <Suspense fallback={<div className="night" />}><Signup /></Suspense>; }

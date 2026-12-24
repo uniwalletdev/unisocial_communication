@@ -22,7 +22,7 @@ function Rich({ text }: { text: string }) {
 
 function Bubble({ who, children }: { who: "me" | "them" | "staff"; children: React.ReactNode }) {
   const side = who === "them" ? "justify-start" : "justify-end";
-  const tone = who === "them" ? "bg-white" : who === "staff" ? "bg-blue-100" : "bg-[#d9fdd3]";
+  const tone = who === "them" ? "bg-white" : who === "staff" ? "bg-brand-50" : "bg-emerald-50";
   return (
     <div className={`flex ${side}`}>
       <div className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm shadow-sm ${tone}`}>{children}</div>
@@ -65,7 +65,7 @@ function TryChat({ tenantId, channel, setChannel }: { tenantId: string; channel:
         This is exactly what customers get in {channelName(channel)}. Orders you place here are real and show up in Store &amp; sales, so you can test the whole thing.
         {channel === "INSTAGRAM" && " On Instagram the assistant also asks for a phone number, because Instagram doesn't share it."}
       </p>
-      <div className="h-[460px] space-y-2 overflow-y-auto rounded-lg bg-[#efeae2] p-3">
+      <div className="h-[460px] space-y-2 overflow-y-auto rounded-lg bg-canvas p-3">
         {log.length === 0 && <p className="pt-16 text-center text-sm text-muted">Say <b>Hi</b> to start, like a customer would.</p>}
         {log.map((m, i) => (
           <Bubble key={i} who={m.who === "me" ? "me" : "them"}>
@@ -138,7 +138,7 @@ function Inbox({ tenantId, canReply }: { tenantId: string; canReply: boolean }) 
                   <div className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium">{c.customerName ?? c.customerPhone ?? "Customer"}</span>
                     <Badge>{channelName(c.channel)}</Badge>
-                    {c.unread > 0 && <span className="ml-auto rounded-full bg-brand-500 px-1.5 text-[10px] font-semibold text-white">{c.unread}</span>}
+                    {c.unread > 0 && <span className="ml-auto rounded-full bg-brand-500 px-1.5 text-[10px] font-semibold text-night">{c.unread}</span>}
                   </div>
                   <p className="mt-0.5 truncate text-xs text-muted">{c.lastMessage?.text.replace(/\*/g, "") ?? ""}</p>
                   <p className="text-[10px] text-muted">{time(c.lastMessageAt)}{c.botPaused ? " · you're handling this" : ""}</p>
@@ -157,7 +157,7 @@ function Inbox({ tenantId, canReply }: { tenantId: string; canReply: boolean }) 
               <p className="mb-2 text-xs text-muted">Orders from this chat: {thread.orders.map((o) => `${o.ref} (${(o.amountMinor / 100).toFixed(2)} ${o.currency}, ${o.stage.toLowerCase().replace("_", " ")})`).join(" · ")}</p>
             )}
             <p className="mb-2 text-xs text-muted">{thread.botPaused ? "The assistant is quiet in this chat while you handle it." : "The assistant is answering this chat. Replying yourself pauses it for 12 hours."}</p>
-            <div className="h-[420px] space-y-2 overflow-y-auto rounded-lg bg-[#efeae2] p-3">
+            <div className="h-[420px] space-y-2 overflow-y-auto rounded-lg bg-canvas p-3">
               {thread.messages.map((m) => (
                 <Bubble key={m.id} who={m.author === "CUSTOMER" ? "them" : m.author === "STAFF" ? "staff" : "me"}>
                   <Rich text={m.text} />

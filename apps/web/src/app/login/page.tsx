@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Wordmark } from "@/components/Brand";
 import { Alert, Button, Field, Input } from "@/components/ui";
 import { api, auth, errorText } from "@/lib/api";
 
@@ -27,12 +28,12 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="grid min-h-screen place-items-center px-4">
-      <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-2xl border border-line bg-white p-8">
+    <div className="night grid place-items-center px-4 py-10">
+      <form onSubmit={onSubmit} className="w-full max-w-md space-y-5 glass rounded-[1.75rem] p-7 sm:p-9">
         <div>
-          <div className="mb-4 grid h-9 w-9 place-items-center rounded-lg bg-brand-500 text-sm font-semibold text-white">US</div>
-          <h1 className="text-lg font-semibold">Sign in to UniSocial</h1>
-          <p className="text-sm text-muted">Your social growth back office.</p>
+          <Link href="/" aria-label="UniSocial home" className="mb-5 inline-block"><Wordmark /></Link>
+          <h1 className="text-3xl font-bold tracking-tight">Welcome back</h1>
+          <p className="text-sm text-muted">Sign in to your account.</p>
         </div>
         {error && <Alert>{error}</Alert>}
         <Field label="Email"><Input name="email" type="email" autoComplete="email" required /></Field>

@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "@fontsource-variable/gabarito";
+@import "@fontsource-variable/onest";
 
 @theme {
   --color-brand-50: #eef5fd;
@@ -10,8 +12,119 @@
   --color-muted: #5f6672;
   --color-line: #e5e7eb;
   --color-canvas: #f7f8fa;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-mango: #ffb545;
+  --color-hibiscus: #ff5c86;
+  --color-lagoon: #35dcbf;
+  --color-night: #053433;
+  --font-sans: "Onest Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Gabarito Variable", "Onest Variable", ui-sans-serif, sans-serif;
 }
 
 html, body { background: var(--color-canvas); color: var(--color-ink); }
 :focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
+
+/*
+ * Night market: the look of UniSocial itself (home page, sign-in, dashboard).
+ * It re-colours the shared tokens, so clients' own storefronts (/s/...) stay light and in their brand colour.
+ */
+html:has(.night) { background: var(--color-night); color-scheme: dark; }
+body:has(.night) { background: transparent; }
+.night {
+  --color-ink: #f2fffb;
+  --color-muted: #a9d0c9;
+  --color-line: rgb(214 255 246 / 0.16);
+  --color-canvas: rgb(214 255 246 / 0.08);
+  --color-brand-50: rgb(255 181 69 / 0.16);
+  --color-brand-100: rgb(255 181 69 / 0.3);
+  --color-brand-500: #ffb545;
+  --color-brand-600: #ffc56f;
+  --color-brand-700: #ffd28e;
+  --color-emerald-50: rgb(53 220 191 / 0.16);
+  --color-emerald-200: rgb(53 220 191 / 0.4);
+  --color-emerald-600: #7df0dc;
+  --color-emerald-700: #8ff3e1;
+  --color-emerald-800: #b4f9ec;
+  --color-red-50: rgb(255 92 134 / 0.17);
+  --color-red-200: rgb(255 92 134 / 0.45);
+  --color-red-700: #ffabc0;
+  --color-red-800: #ffc2d1;
+  --color-amber-50: rgb(255 181 69 / 0.16);
+  --color-amber-100: rgb(255 181 69 / 0.24);
+  --color-amber-600: #ffc56f;
+  --color-amber-800: #ffd89d;
+  --color-gray-100: rgb(214 255 246 / 0.12);
+  --color-gray-400: #8dbab3;
+  --color-gray-600: #c2ded9;
+  --color-gray-700: #d3ebe6;
+  accent-color: #ffb545;
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  color: var(--color-ink);
+}
+/* Two still lamps behind everything. The glass needs light behind it to read as glass. */
+.night::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(38rem 30rem at 92% -6%, rgb(255 92 134 / 0.42), transparent 70%),
+    radial-gradient(46rem 34rem at -8% 104%, rgb(255 181 69 / 0.3), transparent 70%),
+    radial-gradient(60rem 40rem at 45% 40%, rgb(16 122 113 / 0.55), transparent 72%),
+    var(--color-night);
+}
+.night .bg-white { background-color: rgb(214 255 246 / 0.08); }
+.night .solid { background-color: #0b4745; box-shadow: 0 24px 70px rgb(0 20 20 / 0.55); }
+.night option { background: #0b4745; color: #f2fffb; }
+.night h1, .night h2, .night h3, .display { font-family: var(--font-display); }
+
+.glass {
+  background: linear-gradient(150deg, rgb(232 255 249 / 0.17), rgb(214 255 246 / 0.06) 55%);
+  border: 1px solid rgb(214 255 246 / 0.17);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 22px 50px -24px rgb(0 24 24 / 0.7);
+  backdrop-filter: blur(22px) saturate(1.5);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass { background: #0d4a48; backdrop-filter: none; }
+}
+
+.btn-glow {
+  color: #3a1a00;
+  background: linear-gradient(180deg, #ffd083, #ffb545 60%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 6px 28px -6px rgb(255 181 69 / 0.75);
+}
+.btn-glow:hover:not(:disabled) { background: linear-gradient(180deg, #ffdca2, #ffc05c 60%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 8px 40px -4px rgb(255 181 69 / 0.95); }
+
+/* Hero scene: one light travels behind three panes of glass, from a post, to a chat, to a paid order. */
+.scene { position: relative; width: 100%; max-width: 35rem; aspect-ratio: 14 / 15; container-type: inline-size; }
+/* A teal tint keeps the words readable while the light passes behind them. */
+.scene > .glass { position: absolute; border-radius: 5cqw; background: linear-gradient(150deg, rgb(120 190 178 / 0.3), rgb(5 52 51 / 0.62) 45%); }
+.scene .pane-post { left: 0; top: 0; width: 60%; padding: 3cqw; }
+.scene .pane-chat { right: 0; top: 45%; width: 56%; padding: 3.6cqw; }
+.scene .pane-paid { left: 6%; bottom: 0; width: 56%; padding: 4cqw; }
+.lamp {
+  position: absolute; width: 62cqw; height: 62cqw; margin: -31cqw; border-radius: 50%; left: 30%; top: 34%;
+  background: radial-gradient(circle, #ffd58a 0 6%, #ffb545 20%, rgb(255 110 110 / 0.75) 38%, rgb(255 92 134 / 0.25) 56%, transparent 70%);
+  animation: lamp 11s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes lamp {
+  0%, 20% { left: 30%; top: 34%; transform: scale(1); }
+  38%, 55% { left: 80%; top: 62%; transform: scale(0.88); }
+  73%, 91% { left: 40%; top: 90%; transform: scale(1.08); }
+  100% { left: 30%; top: 34%; transform: scale(1); }
+}
+.pane-post { animation: lit-a 11s ease-in-out infinite; }
+.pane-chat { animation: lit-b 11s ease-in-out infinite; }
+.pane-paid { animation: lit-c 11s ease-in-out infinite; }
+@keyframes lit-a { 0%, 20%, 100% { border-color: rgb(255 226 176 / 0.75); } 34%, 90% { border-color: rgb(214 255 246 / 0.17); } }
+@keyframes lit-b { 0%, 26%, 72%, 100% { border-color: rgb(214 255 246 / 0.17); } 38%, 55% { border-color: rgb(255 226 176 / 0.75); } }
+@keyframes lit-c { 0%, 60%, 100% { border-color: rgb(214 255 246 / 0.17); } 73%, 91% { border-color: rgb(255 226 176 / 0.75); } }
+.tick { animation: tick 11s ease-in-out infinite; }
+@keyframes tick { 0%, 70%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgb(53 220 191 / 0); } 76% { transform: scale(1.22); box-shadow: 0 0 0 2.4cqw rgb(53 220 191 / 0.28); } 86% { transform: scale(1); box-shadow: 0 0 0 5cqw rgb(53 220 191 / 0); } }
+.scene.paused * { animation-play-state: paused; }
+.scene.paused .glass { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .scene *, .scene .glass { animation: none; }
+}
+.glass.lit { background: linear-gradient(150deg, rgb(120 190 178 / 0.28), rgb(5 52 51 / 0.6) 50%); }
