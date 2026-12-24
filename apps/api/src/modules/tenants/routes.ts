@@ -3,6 +3,7 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { AutopilotLevel, Plan, ServiceModule, TenantRole, TenantStatus } from "../../generated/prisma/enums.js";
 import { audit } from "../../lib/audit.js";
+import { clerkEnabled } from "../../lib/clerk.js";
 import { badRequest, conflict, forbidden } from "../../lib/errors.js";
 import { allowedModules } from "../../lib/plans.js";
 import { prisma } from "../../lib/prisma.js";
@@ -42,7 +43,7 @@ const CreateTenant = z.object({
   modules: z.array(z.enum(ServiceModule)).optional(),
   whatsappNumber: Phone.optional(),
   brand: BrandInput.optional(),
-  owner: z.object({ email: z.email(), name: z.string().min(1), password: z.string().min(8) }).optional(),
+  owner: z.object({ email: z.email(), name: z.string().min(1), password: z.string().min(8).optional() }).optional(),
 });
 
 const UpdateTenant = z.object({
@@ -82,6 +83,7 @@ export const tenantRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!isPlatformStaff(req.user)) throw forbidden("Only platform staff can onboard clients");
     const b = req.body;
     if (b.slug && (await prisma.tenant.findUnique({ where: { slug: b.slug } }))) throw conflict("Slug already taken");
+    if (b.owner && !b.owner.password && !clerkEnabled()) throw badRequest("password is required for a new user");
     const tenant = await prisma.$transaction(async (tx) => {
       const t = await tx.tenant.create({
         data: {
@@ -96,7 +98,7 @@ export const tenantRoutes: FastifyPluginAsyncZod = async (app) => {
       if (b.owner) {
         const email = b.owner.email.toLowerCase();
         const user = (await tx.user.findUnique({ where: { email } })) ??
-          (await tx.user.create({ data: { email, name: b.owner.name, passwordHash: await bcrypt.hash(b.owner.password, 12) } }));
+          (await tx.user.create({ data: { email, name: b.owner.name, passwordHash: b.owner.password && !clerkEnabled() ? await bcrypt.hash(b.owner.password, 12) : null } }));
         await tx.membership.create({ data: { userId: user.id, tenantId: t.id, role: "OWNER" } });
       }
       return t;
@@ -182,8 +184,9 @@ export const tenantRoutes: FastifyPluginAsyncZod = async (app) => {
     const email = req.body.email.toLowerCase();
     let user = await prisma.user.findUnique({ where: { email } });
     if (!user) {
-      if (!req.body.password) throw badRequest("password is required for a new user");
-      user = await prisma.user.create({ data: { email, name: req.body.name, passwordHash: await bcrypt.hash(req.body.password, 12) } });
+      // With Clerk, they sign up with this email address and are matched to this business.
+      if (!req.body.password && !clerkEnabled()) throw badRequest("password is required for a new user");
+      user = await prisma.user.create({ data: { email, name: req.body.name, passwordHash: req.body.password && !clerkEnabled() ? await bcrypt.hash(req.body.password, 12) : null } });
     }
     const m = await prisma.membership.upsert({
       where: { userId_tenantId: { userId: user.id, tenantId: ctx.tenant.id } },

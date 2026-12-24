@@ -8,7 +8,7 @@ export default function Privacy() {
       <p>{C.operator} runs {C.product}. This explains what personal information we use and why. Contact: <a className="underline" href={`mailto:${C.email}`}>{C.email}</a>.</p>
       <h2>What we collect</h2>
       <ul>
-        <li><b>Your account:</b> name, email, business details and a scrambled version of your password.</li>
+        <li><b>Your account:</b> name, email and business details. Clerk, our sign-in provider, looks after your login, including your password if you use one.</li>
         <li><b>Connected accounts:</b> the account name and picture, the permission you approve (stored encrypted) and how your posts perform. We never receive your social media passwords.</li>
         <li><b>Content:</b> your posts, products and brand details.</li>
         <li><b>Your customers:</b> names, phone numbers, orders and messages, if you use the shop or chat ordering. You decide how that is used and we handle it for you.</li>
@@ -21,6 +21,7 @@ export default function Privacy() {
       <p>When you ask for AI posts, we send your business and product details, your notes and examples of your best posts to DeepSeek, or to Anthropic (Claude) as a backup. DeepSeek handles this information in China. Please don&apos;t put customers&apos; personal details in your notes.</p>
       <h2>Who else handles it</h2>
       <ul>
+        <li>Clerk, for signing in</li>
         <li>Railway and Vercel, which host the service</li>
         <li>Stripe for subscriptions, and the payment company you choose for your shop</li>
         <li>Our email provider, Resend</li>

@@ -3,12 +3,16 @@ import fjwt from "@fastify/jwt";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { PlatformRole, ServiceModule, Tenant, TenantRole } from "../generated/prisma/client.js";
 import { config } from "../config.js";
+import { ownerLogin, ownerStamp } from "../lib/back-office.js";
+import { clerkEnabled, clerkUser, looksLikeClerkToken } from "../lib/clerk.js";
 import { prisma } from "../lib/prisma.js";
 import { forbidden, notFound, unauthorized } from "../lib/errors.js";
 
 export interface JwtUser {
   sub: string;
   role: PlatformRole;
+  /** Set when the owner signed in with the details kept in Railway. */
+  owner?: string;
 }
 
 declare module "@fastify/jwt" {
@@ -30,29 +34,42 @@ export default fp(async (app) => {
   await app.register(fjwt, {
     secret: config.JWT_SECRET,
     sign: { expiresIn: "7d" },
-    // `Authorization: Bearer <token>`, or `X-Auth-Token: <token>` for clients whose
-    // Authorization header is taken by something else (e.g. a proxy that adds Basic credentials).
-    verify: {
-      extractToken: (req: FastifyRequest) => {
-        const alt = req.headers["x-auth-token"];
-        if (typeof alt === "string" && alt) return alt;
-        const m = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization ?? ""));
-        return m?.[1];
-      },
-    },
+    verify: { extractToken: bearerToken },
   });
   app.decorate("authenticate", async (req: FastifyRequest) => {
+    const token = bearerToken(req);
+    if (token && clerkEnabled() && looksLikeClerkToken(token)) {
+      const user = await clerkUser(token);
+      if (!user) throw unauthorized();
+      // A customer sign-in never opens the back office, even for the owner's own email address.
+      req.user = { sub: user.id, role: "NONE" };
+      return;
+    }
     try {
       await req.jwtVerify();
     } catch {
       throw unauthorized();
     }
-    const user = await prisma.user.findUnique({ where: { id: req.user.sub }, select: { passwordChangedAt: true, platformRole: true } });
+    const user = await prisma.user.findUnique({ where: { id: req.user.sub }, select: { email: true, passwordChangedAt: true, platformRole: true } });
     const issuedAt = (req.user as JwtUser & { iat?: number }).iat ?? 0;
     if (!user || (user.passwordChangedAt && issuedAt < Math.floor(user.passwordChangedAt.getTime() / 1000))) throw unauthorized();
+    // The owner's address only works with the current details from Railway, once those are set.
+    if ((req.user.owner || user.email === ownerLogin()?.email) && req.user.owner !== ownerStamp()) throw unauthorized();
+    // With Clerk on, our own sessions are for the platform team only.
+    if (clerkEnabled() && user.platformRole === "NONE") throw unauthorized();
     req.user.role = user.platformRole;
   });
 });
+
+/**
+ * `Authorization: Bearer <token>`, or `X-Auth-Token: <token>` for clients whose
+ * Authorization header is taken by something else (e.g. a proxy that adds Basic credentials).
+ */
+function bearerToken(req: FastifyRequest): string | undefined {
+  const alt = req.headers["x-auth-token"];
+  if (typeof alt === "string" && alt) return alt;
+  return /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization ?? ""))?.[1];
+}
 
 export function isPlatformStaff(user: JwtUser) {
   return user.role === "ADMIN" || user.role === "STAFF";

@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { ClerkSignUp } from "@/components/ClerkForms";
 import { AuthCard } from "@/components/Public";
 import { Alert, Button, Field, Input, Select, Spinner } from "@/components/ui";
 import { api, auth, errorText } from "@/lib/api";
+import { CLERK } from "@/lib/clerk";
 import { COMPANY } from "@/lib/company";
-
-const CURRENCIES = ["GBP", "USD", "EUR", "NGN", "GHS", "KES", "ZAR"];
+import { CURRENCIES } from "@/lib/format";
 
 function Signup() {
   const router = useRouter();
@@ -31,6 +32,7 @@ function Signup() {
       </AuthCard>
     );
   }
+  if (CLERK) return <ClerkSignUp invite={invite} />;
   return (
     <AuthCard title="Create your account" intro="No card needed to look around.">
       <form className="space-y-4" onSubmit={async (e) => {

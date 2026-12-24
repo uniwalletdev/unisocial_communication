@@ -3,15 +3,16 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { config } from "../../config.js";
 import { audit } from "../../lib/audit.js";
+import { clerkEnabled } from "../../lib/clerk.js";
 import { AppError, conflict, forbidden } from "../../lib/errors.js";
-import { firstInPeriod, mailConfigured, sendMail } from "../../lib/mailer.js";
+import { firstInPeriod, forgetPeriod, mailConfigured, sendMail } from "../../lib/mailer.js";
 import { createOneTimeLink, peekOneTimeLink, takeOneTimeLink } from "../../lib/one-time-links.js";
 import { trustedWebOrigin } from "../../lib/origins.js";
 import { TRIAL_DAYS } from "../../lib/plans.js";
 import { prisma } from "../../lib/prisma.js";
 import { isPlatformStaff } from "../../plugins/auth.js";
 import { billingConfigured } from "../billing/stripe.js";
-import { createSelfServeAccount } from "../tenants/service.js";
+import { createBusinessFor, createSelfServeAccount } from "../tenants/service.js";
 import { publicUser } from "./routes.js";
 
 const INVITE_DAYS = 14;
@@ -19,6 +20,10 @@ const Email = z.email().max(254).transform((e) => e.toLowerCase());
 const Password = z.string().min(8, "Password must be at least 8 characters").max(200);
 const Token = z.string().min(20).max(100);
 const validZone = (tz: string) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; } };
+
+const BusinessName = z.string().trim().min(2).max(120);
+const Currency = z.string().regex(/^[A-Z]{3}$/).default("GBP");
+const Timezone = z.string().max(60).refine(validZone, "Unknown timezone").default("Europe/London");
 
 interface Pending { businessName: string; name: string; email: string; passwordHash: string; currency: string; timezone: string; invite?: string }
 
@@ -56,13 +61,13 @@ export const signupRoutes: FastifyPluginAsyncZod = async (app) => {
     config: { rateLimit: { max: 10, timeWindow: "10 minutes" } },
     schema: {
       body: z.object({
-        businessName: z.string().trim().min(2).max(120), name: z.string().trim().min(1).max(120), email: Email, password: Password,
-        currency: z.string().regex(/^[A-Z]{3}$/).default("GBP"),
-        timezone: z.string().max(60).refine(validZone, "Unknown timezone").default("Europe/London"),
+        businessName: BusinessName, name: z.string().trim().min(1).max(120), email: Email, password: Password,
+        currency: Currency, timezone: Timezone,
         invite: Token.optional(), acceptTerms: z.literal(true),
       }),
     },
   }, async (req) => {
+    if (clerkEnabled()) throw forbidden("Please use the new sign-up page");
     const mode = signupMode();
     const { password, acceptTerms: _ok, ...b } = req.body;
     if (mode === "closed") throw forbidden("New sign-ups are closed at the moment");
@@ -96,9 +101,34 @@ export const signupRoutes: FastifyPluginAsyncZod = async (app) => {
     config: { rateLimit: { max: 20, timeWindow: "10 minutes" } },
     schema: { body: z.object({ token: Token }) },
   }, async (req) => {
+    if (clerkEnabled()) throw forbidden("Please use the new sign-up page");
     const pending = await takeOneTimeLink<Pending>("signup", req.body.token);
     if (!pending) throw badLink("confirmation");
     return createAccount(pending);
+  });
+
+  /** After signing up with Clerk: open a business. Clerk proves who they are; the invite rule is still ours. */
+  app.post("/v1/auth/business", {
+    preHandler: app.authenticate,
+    config: { rateLimit: { max: 10, timeWindow: "10 minutes" } },
+    schema: { body: z.object({ businessName: BusinessName, currency: Currency, timezone: Timezone, invite: Token.optional(), acceptTerms: z.literal(true) }) },
+  }, async (req) => {
+    if (!clerkEnabled() || isPlatformStaff(req.user)) throw forbidden("This is for new customers");
+    const { invite, acceptTerms: _ok, ...b } = req.body;
+    const once = `business:${req.user.sub}`;
+    if (!(await firstInPeriod(once, 30))) throw conflict("We're already setting up your business");
+    try {
+      if (await prisma.membership.findFirst({ where: { userId: req.user.sub, role: "OWNER" } })) throw conflict("You already have a business");
+      const mode = signupMode();
+      if (mode === "closed") throw forbidden("New sign-ups are closed at the moment");
+      if (invite ? !(await takeOneTimeLink("invite", invite)) : mode !== "open") {
+        throw invite ? badLink("invite") : forbidden("UniSocial is invite-only at the moment. Please ask for an invite.");
+      }
+      const tenant = await createBusinessFor(req.user.sub, { ...b, billed: billingConfigured() });
+      return { tenantId: tenant.id };
+    } finally {
+      await forgetPeriod(once);
+    }
   });
 
   /** Staff make a link that lets one person sign up. */
@@ -119,7 +149,7 @@ export const signupRoutes: FastifyPluginAsyncZod = async (app) => {
     // Done after replying, so the time taken doesn't reveal whether the account exists.
     void (async () => {
       const user = await prisma.user.findUnique({ where: { email: req.body.email } });
-      if (!user || !(await firstInPeriod(`reset-mail:${user.id}`, 60))) return;
+      if (!user?.passwordHash || (clerkEnabled() && user.platformRole === "NONE") || !(await firstInPeriod(`reset-mail:${user.id}`, 60))) return;
       const token = await createOneTimeLink("reset", { userId: user.id, at: Date.now() }, 3600);
       await sendMail({
         to: user.email, subject: "Reset your UniSocial password",
