@@ -62,18 +62,15 @@ Write like a skilled human social media manager for that specific brand and mark
 - Respect each platform's style and limits in the variants. X is short and punchy, LinkedIn is professional, Instagram and TikTok are visual and casual.
 - Never use the brand's banned words. Never invent prices, discounts, reviews, statistics or claims that aren't in the brief.`;
 
-export class ClaudeContentGenerator implements ContentGenerator {
-  private client = new Anthropic();
+function buildBrief(req: GenerateRequest): string {
+  const rules = req.platforms
+    .map((p) => `- ${p}: max ${PLATFORM_RULES[p].captionLimit} characters, up to ${PLATFORM_RULES[p].maxHashtags} hashtags, formats ${PLATFORM_RULES[p].supports.join("/")}${PLATFORM_RULES[p].clickableLinks ? "" : ", links in captions are not clickable (say 'link in bio')"}`)
+    .join("\n");
+  const products = req.products.length
+    ? req.products.map((p) => `- ${p.name} — ${formatMoney(p.priceMinor, p.currency)}${p.description ? `: ${p.description}` : ""}`).join("\n")
+    : "(no specific products – focus on the brand)";
 
-  async generate(req: GenerateRequest): Promise<GeneratedPlan> {
-    const rules = req.platforms
-      .map((p) => `- ${p}: max ${PLATFORM_RULES[p].captionLimit} characters, up to ${PLATFORM_RULES[p].maxHashtags} hashtags, formats ${PLATFORM_RULES[p].supports.join("/")}${PLATFORM_RULES[p].clickableLinks ? "" : ", links in captions are not clickable (say 'link in bio')"}`)
-      .join("\n");
-    const products = req.products.length
-      ? req.products.map((p) => `- ${p.name} — ${formatMoney(p.priceMinor, p.currency)}${p.description ? `: ${p.description}` : ""}`).join("\n")
-      : "(no specific products – focus on the brand)";
-
-    const brief = `<brand>
+  return `<brand>
 Name: ${req.brand.name}
 Industry: ${req.brand.industry ?? "n/a"}
 Market/country: ${req.brand.country ?? "n/a"}
@@ -100,7 +97,12 @@ ${req.types?.length ? `Formats to use: ${req.types.join(", ")}` : ""}
 ${req.notes ? `Extra notes from the account manager: ${req.notes}` : ""}
 
 Create the content plan. Spread posts over the coming days (dayOffset) at times this audience is active. Include a variant for every platform listed. Write the strategy in 2–3 sentences.`;
+}
 
+export class ClaudeContentGenerator implements ContentGenerator {
+  private client = new Anthropic();
+
+  async generate(req: GenerateRequest): Promise<GeneratedPlan> {
     let response;
     try {
       response = await this.client.beta.messages.parse({
@@ -110,7 +112,7 @@ Create the content plan. Spread posts over the coming days (dayOffset) at times 
         fallbacks: "default",
         system: SYSTEM,
         output_config: { effort: "medium", format: betaZodOutputFormat(GeneratedPlan) },
-        messages: [{ role: "user", content: brief }],
+        messages: [{ role: "user", content: buildBrief(req) }],
       });
     } catch (e) {
       if (e instanceof Anthropic.AuthenticationError) {
@@ -130,9 +132,83 @@ Create the content plan. Spread posts over the coming days (dayOffset) at times 
   }
 }
 
+/** DeepSeek's JSON mode guarantees JSON but not its shape, so the schema goes in the prompt and we validate the reply. */
+const DEEPSEEK_SYSTEM = `${SYSTEM}
+
+Reply with a single JSON object and nothing else. It must match this JSON Schema exactly:
+${JSON.stringify(z.toJSONSchema(GeneratedPlan))}`;
+
+export class DeepSeekContentGenerator implements ContentGenerator {
+  constructor(private apiKey: string, private model: string = config.DEEPSEEK_MODEL) {}
+
+  async generate(req: GenerateRequest): Promise<GeneratedPlan> {
+    let choice: { finish_reason?: string; message?: { content?: string | null } } | undefined;
+    try {
+      const res = await fetch("https://api.deepseek.com/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.apiKey}` },
+        body: JSON.stringify({
+          model: this.model,
+          max_tokens: 16000,
+          thinking: { type: "disabled" },
+          response_format: { type: "json_object" },
+          messages: [{ role: "system", content: DEEPSEEK_SYSTEM }, { role: "user", content: buildBrief(req) }],
+        }),
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (!res.ok) {
+        if (res.status === 401) throw new AppError(503, "ai_unavailable", "DeepSeek rejected the API key");
+        if (res.status === 402) throw new AppError(503, "ai_unavailable", "The DeepSeek account has no balance left");
+        if (res.status === 429) throw new AppError(429, "ai_rate_limited", "AI is busy – try again in a minute");
+        throw new AppError(502, "ai_error", `DeepSeek request failed (HTTP ${res.status})`);
+      }
+      const data = (await res.json()) as { choices?: (typeof choice)[] };
+      choice = data.choices?.[0];
+    } catch (e) {
+      if (e instanceof AppError) throw e;
+      throw new AppError(502, "ai_error", `DeepSeek request failed: ${(e as Error).message}`);
+    }
+    if (choice?.finish_reason === "content_filter") {
+      throw new AppError(422, "ai_refused", "The AI declined this brief. Adjust the goal or notes and try again.");
+    }
+    const incomplete = () => new AppError(502, "ai_incomplete", "The AI response was incomplete – try fewer posts at once");
+    if (choice?.finish_reason !== "stop") throw incomplete();
+    let json: unknown;
+    try {
+      json = JSON.parse(choice.message?.content ?? "");
+    } catch {
+      throw incomplete();
+    }
+    const plan = GeneratedPlan.safeParse(json);
+    if (!plan.success || !plan.data.posts.length) throw incomplete();
+    return plan.data;
+  }
+}
+
+/** Uses the main AI, and hands the same brief to the backup if the main one fails for any reason. */
+export class FallbackContentGenerator implements ContentGenerator {
+  constructor(private main: ContentGenerator, private backup: ContentGenerator) {}
+
+  async generate(req: GenerateRequest): Promise<GeneratedPlan> {
+    try {
+      return await this.main.generate(req);
+    } catch (e) {
+      console.warn(`[ai] main AI failed, using backup: ${(e as Error).message}`);
+      return this.backup.generate(req);
+    }
+  }
+}
+
+/** DeepSeek is the main AI when its key is set, with Claude as backup when it has a key too. Otherwise Claude alone. */
+export function createGenerator(keys: { deepseek?: string; anthropic?: string }): ContentGenerator {
+  if (!keys.deepseek) return new ClaudeContentGenerator();
+  const main = new DeepSeekContentGenerator(keys.deepseek);
+  return keys.anthropic ? new FallbackContentGenerator(main, new ClaudeContentGenerator()) : main;
+}
+
 let generator: ContentGenerator | undefined;
 export function getGenerator(): ContentGenerator {
-  generator ??= new ClaudeContentGenerator();
+  generator ??= createGenerator({ deepseek: config.DEEPSEEK_API_KEY, anthropic: config.ANTHROPIC_API_KEY });
   return generator;
 }
 /** Tests / alternative backends can replace the generator. */

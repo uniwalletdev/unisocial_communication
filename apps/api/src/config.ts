@@ -24,6 +24,11 @@ const EnvSchema = z.object({
   CORS_ORIGINS: z.string().default("http://localhost:3000"),
   JWT_SECRET: z.string().min(16),
   ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i, "ENCRYPTION_KEY must be 32 bytes hex"),
+  /** Main AI. When unset, Claude is used on its own. */
+  DEEPSEEK_API_KEY: z.string().trim().optional(),
+  DEEPSEEK_MODEL: z.string().default("deepseek-flash"),
+  /** Backup AI (or the only one, when DeepSeek isn't set). */
+  ANTHROPIC_API_KEY: z.string().trim().optional(),
   AI_MODEL: z.string().default("claude-opus-5-5"),
   META_APP_ID: z.string().optional(),
   META_APP_SECRET: z.string().optional(),
