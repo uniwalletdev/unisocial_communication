@@ -1,6 +1,7 @@
 import type { ContentType, SocialPlatform, Tenant } from "../../generated/prisma/client.js";
 import { badRequest } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
+import { hasAccess, reserveAiPosts } from "../billing/access.js";
 import { createContent, scheduleContent } from "../content/service.js";
 import { getProvider } from "../social/providers/index.js";
 import { PLATFORM_RULES } from "../social/platform-rules.js";
@@ -56,7 +57,11 @@ export async function generateForTenant(tenant: Tenant, userId: string | null, o
     products: products.map((p) => ({ name: p.name, description: p.description, priceMinor: p.priceMinor, currency: p.currency })),
     goal: opts.goal, count: opts.count, platforms, types: opts.types, notes: opts.notes, topPerformers: top,
   };
-  const plan = await getGenerator().generate(req);
+  const giveBack = await reserveAiPosts(tenant, opts.count);
+  const plan = await getGenerator().generate(req).catch(async (e) => {
+    await giveBack();
+    throw e;
+  });
 
   const created = [];
   for (const post of plan.posts.slice(0, opts.count)) {
@@ -73,7 +78,7 @@ export async function generateForTenant(tenant: Tenant, userId: string | null, o
     }, "AI");
 
     let scheduledAt: Date | null = null;
-    if (opts.autoSchedule && item.status === "APPROVED") {
+    if (opts.autoSchedule && hasAccess(tenant) && item.status === "APPROVED") {
       // Only accounts whose platform can take this post as-is (e.g. text posts skip TikTok).
       const eligible = accounts.filter((a) =>
         platforms.includes(a.platform) &&
@@ -118,7 +123,7 @@ export async function runAutopilot(opts: { horizonHours?: number; minUpcoming?: 
     where: { status: "ACTIVE", autopilotLevel: "AUTOPILOT", modules: { hasEvery: ["CREATE", "GROW", "PUBLISH"] } },
   });
   const results: { tenantId: string; generated: number; error?: string }[] = [];
-  for (const t of tenants) {
+  for (const t of tenants.filter(hasAccess)) {
     const upcoming = await prisma.publishJob.count({ where: { tenantId: t.id, status: "QUEUED", scheduledAt: { lte: horizon } } });
     if (upcoming >= (opts.minUpcoming ?? 3)) continue;
     try {

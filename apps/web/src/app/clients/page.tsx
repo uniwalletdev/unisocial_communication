@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { isStaff, useMe } from "@/components/AppShell";
+import { InviteButton } from "@/components/InviteButton";
 import { Alert, Badge, Button, Empty, PageHeader, Spinner, Stat } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { money, num, PLATFORM_LABEL } from "@/lib/format";
@@ -31,7 +32,7 @@ export default function ClientsPage() {
   if (!staff) {
     return (
       <>
-        <PageHeader title="My brands" />
+        <PageHeader title="My business" />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {tenants.map((t) => (
             <Link key={t.id} href={`/clients/${t.id}`} className="rounded-xl border border-line bg-white p-5 hover:border-brand-500">
@@ -52,7 +53,7 @@ export default function ClientsPage() {
       <PageHeader
         title="Clients"
         subtitle="Every brand you manage, last 30 days."
-        action={<Link href="/clients/new"><Button>+ Onboard client</Button></Link>}
+        action={<div className="flex gap-2"><InviteButton /><Link href="/clients/new"><Button>+ Onboard client</Button></Link></div>}
       />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Active clients" value={rows!.length} />

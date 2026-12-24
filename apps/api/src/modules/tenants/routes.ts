@@ -6,9 +6,8 @@ import { audit } from "../../lib/audit.js";
 import { badRequest, conflict, forbidden } from "../../lib/errors.js";
 import { allowedModules } from "../../lib/plans.js";
 import { prisma } from "../../lib/prisma.js";
-import { slugify } from "../../lib/slug.js";
-import { shortCode } from "../../lib/crypto.js";
 import { isPlatformStaff, tenantContext } from "../../plugins/auth.js";
+import { uniqueSlug } from "./service.js";
 
 const TenantParams = z.object({ tenantId: z.string() });
 /**
@@ -24,7 +23,7 @@ const BrandInput = z.object({
   toneOfVoice: z.string().max(300).optional(),
   primaryColor: z.string().max(20).optional(),
   secondaryColor: z.string().max(20).optional(),
-  logoUrl: z.string().url().optional(),
+  logoUrl: z.url({ protocol: /^https?$/ }).optional(),
   keywords: z.array(z.string()).max(50).optional(),
   bannedWords: z.array(z.string()).max(100).optional(),
   hashtags: z.array(z.string()).max(50).optional(),
@@ -57,13 +56,9 @@ const UpdateTenant = z.object({
   autopilotLevel: z.enum(AutopilotLevel).optional(),
   modules: z.array(z.enum(ServiceModule)).optional(),
   whatsappNumber: Phone.nullable().optional(),
+  /** Staff only: take a self-signed-up client off online billing and look after them directly. */
+  complimentary: z.literal(true).optional(),
 });
-
-async function uniqueSlug(base: string) {
-  let slug = slugify(base);
-  while (await prisma.tenant.findUnique({ where: { slug } })) slug = `${slugify(base).slice(0, 40)}-${shortCode(4).toLowerCase()}`;
-  return slug;
-}
 
 export const tenantRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook("preHandler", app.authenticate);
@@ -73,6 +68,7 @@ export const tenantRoutes: FastifyPluginAsyncZod = async (app) => {
     const tenants = await prisma.tenant.findMany({
       where,
       orderBy: { createdAt: "desc" },
+      omit: { stripeCustomerId: true, stripeSubscriptionId: true },
       include: {
         _count: { select: { socialAccounts: true, contentItems: true, products: true } },
         socialAccounts: { select: { platform: true, status: true } },
@@ -110,7 +106,8 @@ export const tenantRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   app.get("/v1/tenants/:tenantId", { schema: { params: TenantParams } }, async (req) => {
-    const { tenant, role } = await tenantContext(req, req.params.tenantId);
+    const { tenant: full, role } = await tenantContext(req, req.params.tenantId);
+    const { stripeCustomerId: _c, stripeSubscriptionId: _s, ...tenant } = full;
     const [brand, counts] = await Promise.all([
       prisma.brandProfile.findUnique({ where: { tenantId: tenant.id } }),
       prisma.tenant.findUnique({
@@ -123,8 +120,14 @@ export const tenantRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.patch("/v1/tenants/:tenantId", { schema: { params: TenantParams, body: UpdateTenant } }, async (req) => {
     const ctx = await tenantContext(req, req.params.tenantId, { minRole: "OWNER" });
-    const b = req.body;
-    if ((b.plan || b.status) && !isPlatformStaff(req.user)) throw forbidden("Plan and status are managed by the platform team");
+    const { complimentary, ...b } = req.body;
+    if ((b.plan || b.status || complimentary) && !isPlatformStaff(req.user)) throw forbidden("Plan and status are managed by the platform team");
+    if (b.plan && b.plan !== ctx.tenant.plan && ctx.tenant.billingStatus !== null && !complimentary) {
+      throw badRequest("This client pays online, so they change plan themselves under Plan & billing");
+    }
+    if (complimentary && ["TRIALING", "ACTIVE", "PAST_DUE"].includes(ctx.tenant.billingStatus ?? "")) {
+      throw badRequest("Cancel their paid plan first, so they aren't charged");
+    }
     const plan = b.plan ?? ctx.tenant.plan;
     let modules = b.modules ?? (b.plan ? allowedModules(plan, ctx.tenant.modules) : undefined);
     if (b.modules) {
@@ -135,11 +138,15 @@ export const tenantRoutes: FastifyPluginAsyncZod = async (app) => {
     if (b.autopilotLevel === "AUTOPILOT" && !(modules ?? ctx.tenant.modules).includes("CREATE")) {
       throw badRequest("Autopilot needs the CREATE module");
     }
+    if (b.autopilotLevel === "AUTOPILOT" && ctx.tenant.billingStatus !== null && !allowedModules(plan).includes("GROW")) {
+      throw badRequest("Autopilot comes with the Pro plan");
+    }
     const tenant = await prisma.tenant.update({
       where: { id: ctx.tenant.id },
-      data: { ...b, currency: b.currency?.toUpperCase(), modules },
+      omit: { stripeCustomerId: true, stripeSubscriptionId: true },
+      data: { ...b, currency: b.currency?.toUpperCase(), modules, ...(complimentary ? { billingStatus: null } : {}) },
     });
-    await audit({ action: "tenant.update", tenantId: tenant.id, userId: ctx.userId, entity: "Tenant", entityId: tenant.id, data: b });
+    await audit({ action: "tenant.update", tenantId: tenant.id, userId: ctx.userId, entity: "Tenant", entityId: tenant.id, data: req.body });
     return tenant;
   });
 

@@ -46,6 +46,16 @@ const EnvSchema = z.object({
   X_CLIENT_ID: z.string().optional(),
   X_CLIENT_SECRET: z.string().optional(),
   ENABLE_SANDBOX_PLATFORM: bool,
+  /** closed = staff add clients; invite = people need an invite link; open = anyone (needs email and Stripe set up). */
+  SIGNUP_MODE: z.enum(["closed", "invite", "open"]).default("invite"),
+  /** Email (Resend) for confirming sign-ups, password resets and trial reminders. */
+  RESEND_API_KEY: z.string().trim().optional(),
+  EMAIL_FROM: z.string().trim().optional(),
+  /** UniSocial's own Stripe account, for subscriptions. Separate from the keys clients add for their shops. */
+  STRIPE_BILLING_SECRET_KEY: z.string().trim().optional(),
+  STRIPE_BILLING_WEBHOOK_SECRET: z.string().trim().optional(),
+  /** Most AI posts per day for everyone who isn't paying yet, added together. Caps what free users can cost. */
+  AI_FREE_DAILY_TOTAL: z.coerce.number().int().min(0).default(200),
 });
 
 const parsed = EnvSchema.safeParse(process.env);

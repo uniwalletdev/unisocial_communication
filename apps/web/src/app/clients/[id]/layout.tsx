@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { isStaff, useMe } from "@/components/AppShell";
 import { TenantContext } from "@/components/tenant/TenantContext";
 import { Alert, Badge, Spinner } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
@@ -10,6 +11,7 @@ import type { Tenant } from "@/lib/types";
 export default function TenantLayout({ children }: { children: React.ReactNode }) {
   const { id } = useParams<{ id: string }>();
   const pathname = usePathname();
+  const me = useMe();
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [error, setError] = useState("");
 
@@ -31,13 +33,14 @@ export default function TenantLayout({ children }: { children: React.ReactNode }
     { href: `${base}/content`, label: "Content" },
     { href: `${base}/accounts`, label: "Social accounts" },
     ...(tenant.modules.includes("SELL") ? [{ href: `${base}/commerce`, label: "Store & sales" }, { href: `${base}/chat`, label: "Chat ordering" }] : []),
+    ...(tenant.billingStatus ? [{ href: `${base}/billing`, label: "Plan & billing" }] : []),
     { href: `${base}/settings`, label: "Settings" },
   ];
 
   return (
     <TenantContext.Provider value={{ tenant, reload }}>
       <div className="mb-5">
-        <Link href="/clients" className="text-xs text-muted hover:text-ink">← All clients</Link>
+        <Link href="/clients" className="text-xs text-muted hover:text-ink">← {isStaff(me) ? "All clients" : "My business"}</Link>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold">{tenant.name}</h1>
           <Badge>{tenant.status}</Badge>
@@ -54,7 +57,22 @@ export default function TenantLayout({ children }: { children: React.ReactNode }
           );
         })}
       </nav>
+      {!pathname.endsWith("/billing") && <BillingNotice tenant={tenant} href={`${base}/billing`} />}
       {children}
     </TenantContext.Provider>
+  );
+}
+
+function BillingNotice({ tenant, href }: { tenant: Tenant; href: string }) {
+  const s = tenant.billingStatus;
+  const text = s === "NONE" ? "You're looking around for free. Add a card to connect your accounts and start 7 free days."
+    : s === "PAST_DUE" ? "Your last payment didn't go through. Update your card to keep posting."
+      : s === "CANCELED" ? "Your subscription has ended, so nothing will be posted. Choose a plan to carry on."
+        : s === "TRIALING" && tenant.trialEndsAt && !tenant.billingEndsAt ? `Your free trial ends on ${new Date(tenant.trialEndsAt).toLocaleDateString(undefined, { day: "numeric", month: "long" })}.` : null;
+  if (!text) return null;
+  return (
+    <div className="mb-6">
+      <Alert kind={s === "PAST_DUE" || s === "CANCELED" ? "error" : "info"}>{text} <Link href={href} className="font-medium underline">Plan &amp; billing</Link></Alert>
+    </div>
   );
 }

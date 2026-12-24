@@ -2,6 +2,7 @@ import { UnrecoverableError, type Job } from "bullmq";
 import { config } from "../../config.js";
 import { audit } from "../../lib/audit.js";
 import { prisma } from "../../lib/prisma.js";
+import { hasAccess } from "../billing/access.js";
 import { refreshContentStatus, trackedLinkFor } from "../content/service.js";
 import { composeCaption } from "../social/platform-rules.js";
 import { getProvider } from "../social/providers/index.js";
@@ -22,7 +23,7 @@ export const trackedUrl = (code: string) => `${config.API_PUBLIC_URL}/l/${code}`
 export async function processPublishJob(job: Pick<Job<PublishJobData>, "data" | "attemptsMade" | "opts">) {
   const pj = await prisma.publishJob.findUnique({
     where: { id: job.data.publishJobId },
-    include: { contentItem: { include: { variants: true } }, socialAccount: true },
+    include: { contentItem: { include: { variants: true } }, socialAccount: { include: { tenant: true } } },
   });
   if (!pj || pj.status === "CANCELLED" || pj.status === "PUBLISHED") return { skipped: true };
 
@@ -31,6 +32,7 @@ export async function processPublishJob(job: Pick<Job<PublishJobData>, "data" | 
   await refreshContentStatus(item.id);
 
   try {
+    if (!hasAccess(account.tenant)) throw new ProviderError("Not posted because the subscription has ended");
     if (account.status !== "CONNECTED") {
       throw new ProviderError(`Account ${account.handle} is ${account.status} – reconnect it`, false, account.status === "EXPIRED");
     }

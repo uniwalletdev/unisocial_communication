@@ -3,7 +3,7 @@ const raw = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").trim().
 export const API_URL = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public details?: unknown) {
+  constructor(public status: number, message: string, public details?: unknown, public code?: string) {
     super(message);
   }
 }
@@ -43,7 +43,7 @@ export async function api<T = any>(path: string, init: { method?: string; body?:
       window.location.href = "/login";
     }
     const details = Array.isArray(data.details) ? data.details.map((d: any) => (typeof d === "string" ? d : `${d.path} ${d.message}`.trim())) : undefined;
-    throw new ApiError(res.status, data.message ?? `Request failed (${res.status})`, details);
+    throw new ApiError(res.status, data.message ?? `Request failed (${res.status})`, details, data.error);
   }
   return data as T;
 }

@@ -47,6 +47,10 @@ export default fp(async (app) => {
     } catch {
       throw unauthorized();
     }
+    const user = await prisma.user.findUnique({ where: { id: req.user.sub }, select: { passwordChangedAt: true, platformRole: true } });
+    const issuedAt = (req.user as JwtUser & { iat?: number }).iat ?? 0;
+    if (!user || (user.passwordChangedAt && issuedAt < Math.floor(user.passwordChangedAt.getTime() / 1000))) throw unauthorized();
+    req.user.role = user.platformRole;
   });
 });
 

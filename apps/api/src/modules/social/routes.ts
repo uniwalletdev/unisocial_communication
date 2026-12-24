@@ -8,6 +8,7 @@ import { AppError, badRequest, notFound } from "../../lib/errors.js";
 import { isWebUrl } from "../../lib/origins.js";
 import { prisma } from "../../lib/prisma.js";
 import { tenantContext } from "../../plugins/auth.js";
+import { requireSubscription } from "../billing/access.js";
 import { createConnectLink, findConnectLink, revokeConnectLink } from "./connect-links.js";
 import { listProviders, requireConfiguredProvider } from "./providers/index.js";
 import { publicAccount, upsertConnectedProfiles } from "./service.js";
@@ -71,6 +72,7 @@ export const socialRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   }, async (req) => {
     const ctx = await tenantContext(req, req.params.tenantId, { minRole: "MANAGER" });
+    if (req.body.platform !== "SANDBOX") requireSubscription(ctx.tenant);
     if (req.body.redirectTo && !isWebUrl(req.body.redirectTo)) {
       throw badRequest("redirectTo must be on the web app's origin");
     }
@@ -87,6 +89,7 @@ export const socialRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: { params: TenantParams },
   }, async (req) => {
     const ctx = await tenantContext(req, req.params.tenantId, { minRole: "MANAGER" });
+    requireSubscription(ctx.tenant);
     const from = req.headers.origin;
     const origin = from && isWebUrl(from) ? new URL(from).origin : config.WEB_PUBLIC_URL;
     const { token, expiresAt } = await createConnectLink({ tenantId: ctx.tenant.id, userId: ctx.userId, origin });
@@ -121,6 +124,7 @@ export const socialRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: { params: LinkParams, body: z.object({ platform: z.enum(SocialPlatform) }) },
   }, async (req) => {
     const { link, tenant } = await openLink(req.params.token);
+    requireSubscription(tenant);
     if (!publicPlatforms().some((p) => p.platform === req.body.platform)) throw badRequest("That network isn't available yet");
     return {
       authorizationUrl: await startConnect({

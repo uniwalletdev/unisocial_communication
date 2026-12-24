@@ -23,3 +23,12 @@ export function isWebUrl(url: string): boolean {
   if (origin === new URL(config.WEB_PUBLIC_URL).origin) return true;
   return corsOrigins(config.CORS_ORIGINS).some((o) => (typeof o === "string" ? o === origin : o.test(origin)));
 }
+
+/**
+ * Web address to put in emailed links. Wildcard entries are never used here: anyone can host a page on
+ * a shared domain like vercel.app, and a password reset link must not lead there.
+ */
+export function trustedWebOrigin(header: string | undefined): string {
+  const exact = corsOrigins(config.CORS_ORIGINS).filter((o): o is string => typeof o === "string");
+  return header && exact.includes(header) ? header : new URL(config.WEB_PUBLIC_URL).origin;
+}

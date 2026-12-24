@@ -8,11 +8,14 @@ import { Prisma } from "./generated/prisma/client.js";
 import { AppError } from "./lib/errors.js";
 import { corsOrigins } from "./lib/origins.js";
 import { prisma } from "./lib/prisma.js";
+import { adminRoutes } from "./modules/admin/routes.js";
 import { aiRoutes } from "./modules/ai/routes.js";
 import { analyticsRoutes } from "./modules/analytics/routes.js";
 import { chatRoutes } from "./modules/chat/routes.js";
 import { chatWebhooks } from "./modules/chat/webhooks.js";
 import { authRoutes } from "./modules/auth/routes.js";
+import { signupRoutes } from "./modules/auth/signup.js";
+import { billingRoutes, billingWebhook } from "./modules/billing/routes.js";
 import { commerceRoutes } from "./modules/commerce/routes.js";
 import { publicRoutes } from "./modules/commerce/public.js";
 import { contentRoutes } from "./modules/content/routes.js";
@@ -67,6 +70,10 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   });
 
   await app.register(authRoutes);
+  await app.register(signupRoutes);
+  await app.register(adminRoutes);
+  await app.register(billingRoutes);
+  await app.register(billingWebhook);
   await app.register(tenantRoutes);
   await app.register(socialRoutes);
   await app.register(contentRoutes);

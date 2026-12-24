@@ -82,10 +82,21 @@ before onboarding clients on it.
 - `NEXT_PUBLIC_API_URL` is baked into the web build: after setting or changing it on Vercel, redeploy.
   The Sandbox network is off in production unless `ENABLE_SANDBOX_PLATFORM=true`.
 
+## Self-service sign-up and subscriptions
+
+- `SIGNUP_MODE`: `invite` (default), `open` or `closed`. `open` stays invite-only until both email and Stripe are set up,
+  so nobody can run up AI costs with an unconfirmed address and no card.
+- **Email (Resend):** `RESEND_API_KEY`, `EMAIL_FROM` (on a verified domain). Used for sign-up confirmation, password resets and trial reminders.
+- **Stripe (UniSocial's own account):** `STRIPE_BILLING_SECRET_KEY`, `STRIPE_BILLING_WEBHOOK_SECRET`.
+  Webhook `{API_PUBLIC_URL}/v1/webhooks/billing`, events `customer.subscription.created`, `.updated`, `.deleted`, `.trial_will_end`.
+  Also save the customer portal settings once in Stripe, or "Update card or see invoices" won't open.
+- Plans, prices and limits live in `apps/api/src/lib/plans.ts`. No products need creating in Stripe.
+- `Tenant.billingStatus` is null for clients the team looks after; they never see billing and have no AI limits.
+- Free AI use is capped per business, and for all non-paying users together by `AI_FREE_DAILY_TOTAL`.
+- Company details on the public pages are in `apps/web/src/lib/company.ts`.
+
 ## Next steps worth building
 
 - Media library with uploads to S3/R2 (today posts take media URLs)
 - Image/video upload for LinkedIn and X posts
 - WhatsApp Business (Cloud API) inbox, so chats and orders are captured automatically
-- Platform billing for your clients' subscriptions (Stripe / Paystack subscriptions)
-- Invite emails and password reset

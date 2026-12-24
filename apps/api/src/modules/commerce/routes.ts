@@ -18,13 +18,13 @@ const ProductBody = z.object({
   /** Single price. With sizes (options) it is worked out as the lowest size price. */
   priceMinor: z.number().int().min(0).optional(),
   currency: z.string().length(3).optional(),
-  imageUrls: z.array(z.string().url()).max(10).optional(),
+  imageUrls: z.array(z.url({ protocol: /^https?$/ })).max(10).optional(),
   category: z.string().trim().max(60).nullable().optional(),
   options: ProductOptions.optional(),
   allergens: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   sortOrder: z.number().int().optional(),
   active: z.boolean().optional(),
-  externalCheckoutUrl: z.string().url().nullable().optional(),
+  externalCheckoutUrl: z.url({ protocol: /^https?$/ }).nullable().optional(),
 });
 
 function productData(b: z.infer<typeof ProductBody>, fallbackPrice?: number) {
@@ -254,7 +254,7 @@ export const commerceRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post("/v1/tenants/:tenantId/links", {
     schema: {
       params: TenantParams,
-      body: z.object({ productId: z.string().optional(), destination: z.string().url().optional(), platform: z.enum(SocialPlatform).optional() }),
+      body: z.object({ productId: z.string().optional(), destination: z.url({ protocol: /^https?$/ }).optional(), platform: z.enum(SocialPlatform).optional() }),
     },
   }, async (req) => {
     const ctx = await tenantContext(req, req.params.tenantId, { minRole: "MANAGER" });

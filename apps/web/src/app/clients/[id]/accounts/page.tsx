@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { can, useTenant } from "@/components/tenant/TenantContext";
@@ -17,6 +18,7 @@ function AccountsInner() {
   const [error, setError] = useState(params.get("error") ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   const manage = can(tenant, "MANAGER");
+  const locked = tenant.billingStatus === "NONE" || tenant.billingStatus === "CANCELED";
 
   const load = useCallback(async () => {
     try {
@@ -81,9 +83,16 @@ function AccountsInner() {
         )}
       </Card>
 
-      {manage && <ConnectLink tenantId={tenant.id} name={tenant.name} />}
+      {locked && (
+        <Card title="Add a card to connect your accounts">
+          <p className="mb-4 text-sm text-muted">{tenant.trialUsed ? "Choose a plan to connect accounts and post again." : "Choose a plan to start your 7 free days. You won't be charged until they end, and you can cancel before then."}</p>
+          <Link href={`/clients/${tenant.id}/billing`}><Button>Choose a plan</Button></Link>
+        </Card>
+      )}
 
-      {manage && (
+      {manage && !locked && <ConnectLink tenantId={tenant.id} name={tenant.name} />}
+
+      {manage && !locked && (
         <Card title="Connect a platform">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {platforms.map((p) => (
