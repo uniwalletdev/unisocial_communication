@@ -93,8 +93,9 @@ before onboarding clients on it.
 
 ## Self-service sign-up and subscriptions
 
-- `SIGNUP_MODE`: `invite` (default), `open` or `closed`. `open` stays invite-only until both email and Stripe are set up,
-  so nobody can run up AI costs with an unconfirmed address and no card.
+- `SIGNUP_MODE`: `invite` (default), `open` or `closed`. `open` needs Clerk (which confirms emails), or both our own email and
+  Stripe; without either it stays invite-only. Anyone who joins without an invite is on the free limits until they pay, even before
+  Stripe is set up. Invited people have no limits while Stripe isn't set up.
 - **Email (Resend):** `RESEND_API_KEY`, `EMAIL_FROM` (on a verified domain). Used for sign-up confirmation, password resets and trial reminders.
 - **Stripe (UniSocial's own account):** `STRIPE_BILLING_SECRET_KEY`, `STRIPE_BILLING_WEBHOOK_SECRET`.
   Webhook `{API_PUBLIC_URL}/v1/webhooks/billing`, events `customer.subscription.created`, `.updated`, `.deleted`, `.trial_will_end`.
