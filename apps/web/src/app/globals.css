@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "@fontsource-variable/gabarito";
+@import "@fontsource-variable/onest";
 
 @theme {
   --color-brand-50: #eef5fd;
@@ -10,8 +12,146 @@
   --color-muted: #5f6672;
   --color-line: #e5e7eb;
   --color-canvas: #f7f8fa;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-mango: #ffb545;
+  --color-hibiscus: #ff5c86;
+  --color-lagoon: #35dcbf;
+  --color-night: #053433;
+  --font-sans: "Onest Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Gabarito Variable", "Onest Variable", ui-sans-serif, sans-serif;
 }
 
 html, body { background: var(--color-canvas); color: var(--color-ink); }
 :focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
+
+/*
+ * Night market: the look of UniSocial itself (home page, sign-in, dashboard).
+ * It re-colours the shared tokens, so clients' own storefronts (/s/...) stay light and in their brand colour.
+ */
+html:has(.night) { background: var(--color-night); color-scheme: dark; }
+body:has(.night) { background: transparent; }
+.night {
+  --color-ink: #f2fffb;
+  --color-muted: #a9d0c9;
+  --color-line: rgb(214 255 246 / 0.16);
+  --color-canvas: rgb(214 255 246 / 0.08);
+  --color-brand-50: rgb(255 181 69 / 0.16);
+  --color-brand-100: rgb(255 181 69 / 0.3);
+  --color-brand-500: #ffb545;
+  --color-brand-600: #ffc56f;
+  --color-brand-700: #ffd28e;
+  --color-emerald-50: rgb(53 220 191 / 0.16);
+  --color-emerald-200: rgb(53 220 191 / 0.4);
+  --color-emerald-600: #7df0dc;
+  --color-emerald-700: #8ff3e1;
+  --color-emerald-800: #b4f9ec;
+  --color-red-50: rgb(255 92 134 / 0.17);
+  --color-red-200: rgb(255 92 134 / 0.45);
+  --color-red-700: #ffabc0;
+  --color-red-800: #ffc2d1;
+  --color-amber-50: rgb(255 181 69 / 0.16);
+  --color-amber-100: rgb(255 181 69 / 0.24);
+  --color-amber-600: #ffc56f;
+  --color-amber-800: #ffd89d;
+  --color-gray-100: rgb(214 255 246 / 0.12);
+  --color-gray-400: #8dbab3;
+  --color-gray-600: #c2ded9;
+  --color-gray-700: #d3ebe6;
+  accent-color: #ffb545;
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  color: var(--color-ink);
+}
+/* Two still lamps behind everything. The glass needs light behind it to read as glass. */
+.night::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(38rem 30rem at 92% -6%, rgb(255 92 134 / 0.42), transparent 70%),
+    radial-gradient(46rem 34rem at -8% 104%, rgb(255 181 69 / 0.3), transparent 70%),
+    radial-gradient(60rem 40rem at 45% 40%, rgb(16 122 113 / 0.55), transparent 72%),
+    var(--color-night);
+}
+.night .bg-white { background-color: rgb(214 255 246 / 0.08); }
+.night .solid { background-color: #0b4745; box-shadow: 0 24px 70px rgb(0 20 20 / 0.55); }
+.night option { background: #0b4745; color: #f2fffb; }
+.night h1, .night h2, .night h3, .display { font-family: var(--font-display); }
+
+.glass {
+  background: linear-gradient(150deg, rgb(232 255 249 / 0.17), rgb(214 255 246 / 0.06) 55%);
+  border: 1px solid rgb(214 255 246 / 0.17);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 22px 50px -24px rgb(0 24 24 / 0.7);
+  backdrop-filter: blur(22px) saturate(1.5);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass { background: #0d4a48; backdrop-filter: none; }
+}
+
+.btn-glow {
+  color: #3a1a00;
+  background: linear-gradient(180deg, #ffd083, #ffb545 60%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 6px 28px -6px rgb(255 181 69 / 0.75);
+}
+.btn-glow:hover:not(:disabled) { background: linear-gradient(180deg, #ffdca2, #ffc05c 60%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 8px 40px -4px rgb(255 181 69 / 0.95); }
+
+/* Hero scene: one light travels behind three panes of glass, from a post, to a chat, to a paid order. */
+.scene { position: relative; width: 100%; max-width: 35rem; aspect-ratio: 14 / 15; container-type: inline-size; }
+/* A teal tint keeps the words readable while the light passes behind them. */
+.scene > .glass { position: absolute; border-radius: 5cqw; background: linear-gradient(150deg, rgb(120 190 178 / 0.3), rgb(5 52 51 / 0.62) 45%); }
+.scene .pane-post { left: 0; top: 0; width: 60%; padding: 3cqw; }
+.scene .pane-chat { right: 0; top: 42%; width: 56%; padding: 3.6cqw; }
+.scene .pane-paid { left: 6%; bottom: 0; width: 56%; padding: 4cqw; }
+/* Three coloured lights stacked on top of each other: pink, green, gold. Only their opacity changes, which keeps it smooth. */
+.lamp { position: absolute; width: 66cqw; height: 66cqw; margin: -33cqw; left: 30%; top: 34%; animation: lamp 14s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.lamp i { position: absolute; inset: 0; border-radius: 50%; opacity: 0; }
+.lamp i:nth-child(1) { background: radial-gradient(circle, #ff9cc4 0 6%, #ff4f93 22%, rgb(170 70 255 / 0.6) 44%, rgb(120 60 255 / 0.2) 58%, transparent 70%); animation: stage-1 14s linear infinite; }
+.lamp i:nth-child(2) { background: radial-gradient(circle, #b9ffe9 0 5%, #2be0a8 22%, rgb(20 170 225 / 0.6) 44%, rgb(30 120 255 / 0.2) 58%, transparent 70%); animation: stage-2 14s linear infinite; }
+.lamp i:nth-child(3) { background: radial-gradient(circle, #ffe3a0 0 6%, #ffb02e 22%, rgb(255 100 60 / 0.65) 44%, rgb(255 70 100 / 0.2) 58%, transparent 70%); animation: stage-3 14s linear infinite; }
+@keyframes stage-1 { 0%, 23% { opacity: 1; } 36%, 88% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes stage-2 { 0%, 23% { opacity: 0; } 36%, 57% { opacity: 1; } 71%, 100% { opacity: 0; } }
+@keyframes stage-3 { 0%, 57% { opacity: 0; } 71%, 88% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes lamp {
+  0%, 23% { left: 30%; top: 34%; }
+  36%, 57% { left: 80%; top: 62%; }
+  71%, 88% { left: 40%; top: 90%; }
+  100% { left: 30%; top: 34%; }
+}
+
+/* The whole sky follows the same three colours. */
+.sky { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+.sky i { position: absolute; inset: 0; opacity: 0; }
+.sky i:nth-child(1) { background: radial-gradient(52rem 40rem at 88% -4%, #d42a86, transparent 70%), radial-gradient(56rem 42rem at 0% 105%, #6a35d9, transparent 70%), #3b0f4a; animation: stage-1 14s linear infinite; }
+.sky i:nth-child(2) { background: radial-gradient(52rem 40rem at 88% -4%, #0f9bb4, transparent 70%), radial-gradient(56rem 42rem at 0% 105%, #0d9a6c, transparent 70%), #04403d; animation: stage-2 14s linear infinite; }
+.sky i:nth-child(3) { background: radial-gradient(52rem 40rem at 88% -4%, #d9691c, transparent 70%), radial-gradient(56rem 42rem at 0% 105%, #bb2f5a, transparent 70%), #4f1d12; animation: stage-3 14s linear infinite; }
+
+/* Each headline line takes its colour while its card is lit. */
+.line { display: block; }
+.line-1 { animation: line-1 14s linear infinite; }
+.line-2 { animation: line-2 14s linear infinite; }
+.line-3 { animation: line-3 14s linear infinite; }
+@keyframes line-1 { 0%, 23%, 100% { color: #ffa3cd; } 34%, 90% { color: #fff; } }
+@keyframes line-2 { 0%, 25%, 69%, 100% { color: #fff; } 36%, 57% { color: #7df5d3; } }
+@keyframes line-3 { 0%, 59%, 98%, 100% { color: #fff; } 71%, 88% { color: #ffd07a; } }
+
+.pane-post { animation: lit-a 14s ease-in-out infinite; }
+.pane-chat { animation: lit-b 14s ease-in-out infinite; }
+.pane-paid { animation: lit-c 14s ease-in-out infinite; }
+@keyframes lit-a { 0%, 23%, 100% { border-color: rgb(255 226 176 / 0.75); } 34%, 90% { border-color: rgb(214 255 246 / 0.17); } }
+@keyframes lit-b { 0%, 25%, 70%, 100% { border-color: rgb(214 255 246 / 0.17); } 36%, 57% { border-color: rgb(255 226 176 / 0.75); } }
+@keyframes lit-c { 0%, 60%, 100% { border-color: rgb(214 255 246 / 0.17); } 71%, 88% { border-color: rgb(255 226 176 / 0.75); } }
+.tick { animation: tick 14s ease-in-out infinite; }
+@keyframes tick { 0%, 70%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgb(53 220 191 / 0); } 76% { transform: scale(1.22); box-shadow: 0 0 0 2.4cqw rgb(53 220 191 / 0.28); } 86% { transform: scale(1); box-shadow: 0 0 0 5cqw rgb(53 220 191 / 0); } }
+.night.paused :is(.sky i, .line, .scene, .scene *) { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .sky i, .line, .scene *, .scene .glass { animation: none !important; }
+  .sky i:nth-child(1), .lamp i:nth-child(1) { opacity: 1; }
+  .line-1 { color: #ffa3cd; } .line-2 { color: #7df5d3; } .line-3 { color: #ffd07a; }
+}
+.glass.lit { background: linear-gradient(150deg, rgb(120 190 178 / 0.28), rgb(5 52 51 / 0.6) 50%); }
+
+.night:has(.sky) { --color-muted: #dfe9ee; --color-line: rgb(255 255 255 / 0.2); --color-canvas: rgb(255 255 255 / 0.1); }
+.night:has(.sky) .glass { background: linear-gradient(150deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.07) 55%); border-color: rgb(255 255 255 / 0.22); }
+.night:has(.sky) .scene > .glass, .night:has(.sky) .glass.deep { background: linear-gradient(150deg, rgb(255 255 255 / 0.18), rgb(18 10 36 / 0.5) 45%); }
+.sky.slow i { animation-duration: 40s; }

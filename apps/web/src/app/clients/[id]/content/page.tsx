@@ -60,7 +60,7 @@ export default function ContentPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1">
           {FILTERS.map((f) => (
-            <button key={f.id} onClick={() => setFilter(f.id)} className={`rounded-full px-3 py-1 text-xs ${filter === f.id ? "bg-ink text-white" : "bg-white text-muted ring-1 ring-line hover:text-ink"}`}>{f.label}</button>
+            <button key={f.id} onClick={() => setFilter(f.id)} className={`rounded-full px-3 py-1 text-xs ${filter === f.id ? "bg-ink text-night" : "bg-white text-muted ring-1 ring-line hover:text-ink"}`}>{f.label}</button>
           ))}
         </div>
         {manage && (
@@ -97,7 +97,7 @@ function ContentCard({ item, accounts, manage, approve, act, tenantId }: {
   const schedulable = ["APPROVED", "SCHEDULED", "PARTIALLY_PUBLISHED", "FAILED"].includes(item.status);
 
   return (
-    <article id={item.id} className="rounded-xl border border-line bg-white p-5">
+    <article id={item.id} className="glass rounded-2xl p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">

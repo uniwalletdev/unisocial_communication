@@ -36,14 +36,14 @@ export function BarChart({ data, format, label }: { data: { x: string; y: number
               >
                 <span
                   className={`block w-full rounded-t-[4px] transition-opacity ${active === i ? "opacity-80" : ""}`}
-                  style={{ height: d.y ? `${Math.max(2, (d.y / max) * H)}px` : 0, background: "#257de0" }}
+                  style={{ height: d.y ? `${Math.max(2, (d.y / max) * H)}px` : 0, background: "linear-gradient(0deg, var(--color-hibiscus), var(--color-mango))" }}
                 />
               </button>
             ))}
           </div>
           {active !== null && data[active] && (
             <div
-              className="pointer-events-none absolute -top-2 z-10 -translate-x-1/2 -translate-y-full rounded-md border border-line bg-white px-2 py-1 text-xs shadow-sm"
+              className="pointer-events-none absolute -top-2 z-10 -translate-x-1/2 -translate-y-full rounded-md solid border border-line px-2 py-1 text-xs"
               style={{ left: `${((active + 0.5) / data.length) * 100}%` }}
             >
               <div className="text-muted">{data[active].x}</div>
@@ -72,7 +72,7 @@ export function Funnel({ steps }: { steps: { step: string; value: number }[] }) 
               <span className="tabular-nums text-muted">{s.value.toLocaleString()}</span>
             </div>
             <div className="h-2.5 rounded-full bg-canvas">
-              <div className="h-2.5 rounded-full" style={{ width: `${(s.value / max) * 100}%`, background: "#257de0", minWidth: s.value ? 4 : 0 }} />
+              <div className="h-2.5 rounded-full" style={{ width: `${(s.value / max) * 100}%`, background: "linear-gradient(90deg, var(--color-hibiscus), var(--color-mango))", minWidth: s.value ? 4 : 0 }} />
             </div>
           </li>
         );

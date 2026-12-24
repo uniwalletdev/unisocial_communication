@@ -42,7 +42,7 @@ export default function TenantLayout({ children }: { children: React.ReactNode }
       <div className="mb-5">
         <Link href="/clients" className="text-xs text-muted hover:text-ink">← {isStaff(me) ? "All clients" : "My business"}</Link>
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-semibold">{tenant.name}</h1>
+          <h1 className="text-3xl font-bold tracking-tight">{tenant.name}</h1>
           <Badge>{tenant.status}</Badge>
           <span className="text-xs text-muted">{tenant.plan.toLowerCase()} plan · {tenant.autopilotLevel.toLowerCase()} · {tenant.modules.map((m) => m.toLowerCase()).join(", ")}</span>
         </div>

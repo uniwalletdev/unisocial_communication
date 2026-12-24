@@ -8,9 +8,9 @@ export function Button({ variant = "primary", size = "md", className, ...p }: Bu
     <button
       {...p}
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition disabled:cursor-not-allowed disabled:opacity-50",
-        size === "sm" ? "px-2.5 py-1.5 text-xs" : "px-4 py-2 text-sm",
-        variant === "primary" && "bg-brand-500 text-white hover:bg-brand-600",
+        "inline-flex items-center justify-center gap-2 rounded-full font-medium transition disabled:cursor-not-allowed disabled:opacity-50",
+        size === "sm" ? "px-3.5 py-1.5 text-xs" : "px-5 py-2.5 text-sm",
+        variant === "primary" && "btn-glow font-semibold",
         variant === "secondary" && "border border-line bg-white text-ink hover:bg-canvas",
         variant === "ghost" && "text-muted hover:bg-canvas hover:text-ink",
         variant === "danger" && "border border-red-200 bg-white text-red-700 hover:bg-red-50",
@@ -22,10 +22,10 @@ export function Button({ variant = "primary", size = "md", className, ...p }: Bu
 
 export function Card({ children, className, title, action }: { children: ReactNode; className?: string; title?: string; action?: ReactNode }) {
   return (
-    <section className={cx("rounded-xl border border-line bg-white", className)}>
+    <section className={cx("glass rounded-2xl", className)}>
       {title && (
         <header className="flex items-center justify-between border-b border-line px-5 py-3">
-          <h2 className="text-sm font-semibold">{title}</h2>
+          <h2 className="text-base font-semibold">{title}</h2>
           {action}
         </header>
       )}
@@ -77,9 +77,9 @@ export function Alert({ kind = "error", children, onClose }: { kind?: "error" | 
 
 export function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-line bg-white p-4">
+    <div className="glass rounded-2xl p-4">
       <div className="text-xs font-medium text-muted">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+      <div className="display mt-1 text-3xl font-semibold tabular-nums">{value}</div>
       {sub && <div className="mt-0.5 text-xs text-muted">{sub}</div>}
     </div>
   );
@@ -87,7 +87,7 @@ export function Stat({ label, value, sub }: { label: string; value: ReactNode; s
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-line bg-white px-6 py-10 text-center">
+    <div className="rounded-xl border border-dashed border-line bg-white px-6 py-12 text-center">
       <p className="font-medium">{title}</p>
       {children && <div className="mt-1 text-sm text-muted">{children}</div>}
     </div>
@@ -98,7 +98,7 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold">{title}</h1>
+        <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>
       {action}

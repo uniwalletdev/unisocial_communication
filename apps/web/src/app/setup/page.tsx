@@ -21,10 +21,10 @@ export default function SetupPage() {
   }
 
   return (
-    <div className="grid min-h-screen place-items-center px-4">
-      <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-2xl border border-line bg-white p-8">
+    <div className="night grid place-items-center px-4 py-10">
+      <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 glass rounded-[1.75rem] p-8">
         <div>
-          <h1 className="text-lg font-semibold">Set up your platform</h1>
+          <h1 className="text-3xl font-bold tracking-tight">Set up your platform</h1>
           <p className="text-sm text-muted">Create the first admin account. This only works once.</p>
         </div>
         {error && <Alert>{error}</Alert>}

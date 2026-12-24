@@ -35,7 +35,7 @@ export default function ClientsPage() {
         <PageHeader title="My business" />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {tenants.map((t) => (
-            <Link key={t.id} href={`/clients/${t.id}`} className="rounded-xl border border-line bg-white p-5 hover:border-brand-500">
+            <Link key={t.id} href={`/clients/${t.id}`} className="glass rounded-2xl p-5 hover:!border-brand-500">
               <div className="font-medium">{t.name}</div>
               <div className="mt-1 text-xs text-muted">{t.socialAccounts.length} connected accounts</div>
             </Link>
@@ -64,7 +64,7 @@ export default function ClientsPage() {
       {rows!.length === 0 ? (
         <Empty title="No clients yet">Onboard your first client to connect their socials and start publishing.</Empty>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-line bg-white">
+        <div className="overflow-x-auto glass rounded-2xl">
           <table className="w-full text-sm">
             <thead className="border-b border-line text-left text-xs text-muted">
               <tr>
