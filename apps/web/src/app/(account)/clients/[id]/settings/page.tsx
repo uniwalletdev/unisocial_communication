@@ -4,6 +4,7 @@ import { isStaff, useMe } from "@/components/AppShell";
 import { can, useTenant } from "@/components/tenant/TenantContext";
 import { Alert, Button, Card, Field, Input, Select, Textarea } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
+import { CLERK } from "@/lib/clerk";
 import { dateTime } from "@/lib/format";
 
 const MODULES = [
@@ -156,7 +157,7 @@ export default function SettingsPage() {
               <Field label="Name"><Input name="name" required /></Field>
               <Field label="Email"><Input name="email" type="email" required /></Field>
               <Field label="Role"><Select name="role" defaultValue="APPROVER"><option value="OWNER">Owner</option><option value="APPROVER">Approver</option><option value="VIEWER">Viewer</option></Select></Field>
-              <Field label="Temporary password" hint="Needed for new logins"><Input name="password" type="password" minLength={8} /></Field>
+              {CLERK ? <p className="self-center text-xs text-muted">They sign up at UniSocial with this email address to get access.</p> : <Field label="Temporary password" hint="Needed for new logins"><Input name="password" type="password" minLength={8} /></Field>}
               <div><Button size="sm">Add member</Button></div>
             </form>
           )}

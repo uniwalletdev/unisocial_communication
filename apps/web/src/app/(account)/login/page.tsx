@@ -2,11 +2,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ClerkSignIn } from "@/components/ClerkForms";
 import { Wordmark } from "@/components/Brand";
 import { Alert, Button, Field, Input } from "@/components/ui";
 import { api, auth, errorText } from "@/lib/api";
+import { CLERK } from "@/lib/clerk";
 
-export default function LoginPage() {
+export default function LoginPage() { return CLERK ? <ClerkSignIn /> : <PasswordLogin />; }
+
+function PasswordLogin() {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

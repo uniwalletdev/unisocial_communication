@@ -2,10 +2,11 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, auth } from "@/lib/api";
+import { api, auth, errorText } from "@/lib/api";
+import { CLERK } from "@/lib/clerk";
 import type { Me } from "@/lib/types";
 import { Wordmark } from "./Brand";
-import { Spinner } from "./ui";
+import { Alert, Button, Spinner } from "./ui";
 
 const MeContext = createContext<Me | null>(null);
 export const useMe = () => useContext(MeContext)!;
@@ -15,21 +16,38 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [me, setMe] = useState<Me | null>(null);
+  const [problem, setProblem] = useState("");
 
   useEffect(() => {
-    if (!auth.get()) {
-      router.replace("/login");
-      return;
-    }
-    api<Me>("/v1/auth/me").then(setMe).catch(() => router.replace("/login"));
+    (async () => {
+      const door = window.location.pathname.startsWith("/admin") ? "/backoffice" : "/login";
+      if (!(await auth.token())) return router.replace(door);
+      try {
+        const who = await api<Me>("/v1/auth/me");
+        if (CLERK && !isStaff(who) && !who.memberships.length) return router.replace("/welcome");
+        setMe(who);
+      } catch (e) {
+        if (!CLERK) router.replace("/login");
+        else setProblem(errorText(e));
+      }
+    })();
   }, [router]);
+
+  if (problem) {
+    return (
+      <div className="night grid place-items-center p-4">
+        <div className="glass max-w-md space-y-4 rounded-3xl p-7"><Alert>{problem}</Alert><Button onClick={() => auth.signOut()}>Sign out and try again</Button></div>
+      </div>
+    );
+  }
 
   if (!me) return <div className="night"><Spinner /></div>;
 
   const nav = isStaff(me)
     ? [{ href: "/admin", label: "Back office" }, { href: "/clients", label: "Clients" }]
     : [{ href: "/clients", label: "My business" }];
-  const signOut = () => { auth.clear(); router.replace("/login"); };
+  const signOut = () => void auth.signOut();
+  const profile = isStaff(me) ? undefined : auth.openProfile;
   return (
     <MeContext.Provider value={me}>
       <div className="night flex">
@@ -47,7 +65,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="border-t border-line p-4 text-xs">
             <div className="font-medium">{me.name}</div>
             <div className="truncate text-muted">{me.email}</div>
-            <button className="mt-2 text-brand-600 hover:underline" onClick={signOut}>Sign out</button>
+            <div className="mt-2 flex gap-4">
+              {profile && <button className="text-brand-600 hover:underline" onClick={profile}>My account</button>}
+              <button className="text-brand-600 hover:underline" onClick={signOut}>Sign out</button>
+            </div>
           </div>
         </aside>
         <div className="min-w-0 flex-1">

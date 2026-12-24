@@ -5,6 +5,7 @@ export function money(minor: number, currency: string) {
     return `${currency} ${(minor / 100).toFixed(2)}`;
   }
 }
+export const CURRENCIES = ["GBP", "USD", "EUR", "NGN", "GHS", "KES", "ZAR"];
 export const num = (n: number) => new Intl.NumberFormat("en", { notation: n >= 10000 ? "compact" : "standard" }).format(n);
 export const dateTime = (d: string | Date) => new Date(d).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 export const shortDate = (d: string) => new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric" });

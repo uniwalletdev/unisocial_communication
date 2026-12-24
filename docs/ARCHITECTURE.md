@@ -82,6 +82,15 @@ before onboarding clients on it.
 - `NEXT_PUBLIC_API_URL` is baked into the web build: after setting or changing it on Vercel, redeploy.
   The Sandbox network is off in production unless `ENABLE_SANDBOX_PLATFORM=true`.
 
+## Signing in
+
+- **Customers: Clerk.** On when `CLERK_SECRET_KEY` (API) and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` (web, baked in at build) are set.
+  Set both together: with only one, customers can't sign in. Without either, the built-in email and password login is used.
+  People are matched to existing accounts by their confirmed email. A Clerk sign-in never gets platform-team access.
+  A production Clerk app needs a domain we own (not vercel.app); add that address to `CORS_ORIGINS`.
+- **Back office: `/backoffice`.** `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters) on the API. Changing either signs old sessions out.
+  Sessions last 12 hours. Other team members keep their own passwords.
+
 ## Self-service sign-up and subscriptions
 
 - `SIGNUP_MODE`: `invite` (default), `open` or `closed`. `open` stays invite-only until both email and Stripe are set up,

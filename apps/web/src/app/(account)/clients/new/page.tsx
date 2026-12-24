@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Alert, Button, Card, Field, Input, PageHeader, Textarea } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
+import { CLERK } from "@/lib/clerk";
 
 const PLANS = [
   { id: "STARTER", label: "Starter", desc: "Publish everywhere + reports" },
@@ -49,7 +50,7 @@ export default function NewClientPage() {
             hashtags: list(f.get("hashtags")),
             bannedWords: list(f.get("banned")),
           },
-          owner: ownerEmail ? { email: ownerEmail, name: f.get("ownerName"), password: f.get("ownerPassword") } : undefined,
+          owner: ownerEmail ? { email: ownerEmail, name: f.get("ownerName"), password: opt(f.get("ownerPassword")) } : undefined,
         },
       });
       router.push(`/clients/${t.id}/accounts?welcome=1`);
@@ -118,7 +119,7 @@ export default function NewClientPage() {
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Owner name"><Input name="ownerName" /></Field>
           <Field label="Owner email"><Input name="ownerEmail" type="email" /></Field>
-          <Field label="Temporary password"><Input name="ownerPassword" type="password" minLength={8} /></Field>
+          {CLERK ? <p className="self-center text-xs text-muted">They create their own login with this email address.</p> : <Field label="Temporary password"><Input name="ownerPassword" type="password" minLength={8} /></Field>}
         </div>
       </Card>
 

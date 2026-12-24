@@ -10,20 +10,30 @@ export async function uniqueSlug(base: string) {
   return slug;
 }
 
+interface NewBusiness { businessName: string; currency: string; timezone: string; billed: boolean }
+
+const businessData = (a: NewBusiness, slug: string, userId: string) => ({
+  name: a.businessName, slug, currency: a.currency, timezone: a.timezone, plan: "GROWTH" as const, modules: allowedModules("GROWTH"),
+  billingStatus: a.billed ? ("NONE" as const) : null,
+  brand: { create: {} }, memberships: { create: { userId, role: "OWNER" as const } },
+});
+
+/** Someone who already signed in with Clerk opening their business. */
+export async function createBusinessFor(userId: string, a: NewBusiness) {
+  const slug = await uniqueSlug(a.businessName);
+  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const tenant = await tx.tenant.create({ data: businessData(a, slug, userId) });
+    await tx.auditLog.create({ data: { action: "tenant.signup", tenantId: tenant.id, userId, entity: "Tenant", entityId: tenant.id } });
+    return tenant;
+  });
+}
+
 /** A person signing up by themselves: their login, their business, and them as its owner. */
-export async function createSelfServeAccount(a: {
-  businessName: string; name: string; email: string; passwordHash: string; currency: string; timezone: string; billed: boolean;
-}) {
+export async function createSelfServeAccount(a: NewBusiness & { name: string; email: string; passwordHash: string }) {
   const slug = await uniqueSlug(a.businessName);
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const user = await tx.user.create({ data: { email: a.email, name: a.name, passwordHash: a.passwordHash } });
-    const tenant = await tx.tenant.create({
-      data: {
-        name: a.businessName, slug, currency: a.currency, timezone: a.timezone, plan: "GROWTH", modules: allowedModules("GROWTH"),
-        billingStatus: a.billed ? "NONE" : null,
-        brand: { create: {} }, memberships: { create: { userId: user.id, role: "OWNER" } },
-      },
-    });
+    const tenant = await tx.tenant.create({ data: businessData(a, slug, user.id) });
     await tx.auditLog.create({ data: { action: "tenant.signup", tenantId: tenant.id, userId: user.id, entity: "Tenant", entityId: tenant.id } });
     return { user, tenant };
   });
