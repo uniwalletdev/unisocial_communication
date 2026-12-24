@@ -89,6 +89,9 @@ body:has(.night) { background: transparent; }
   .glass { background: #0d4a48; backdrop-filter: none; }
 }
 
+.no-bar { scrollbar-width: none; }
+.no-bar::-webkit-scrollbar { display: none; }
+
 .btn-glow {
   color: #3a1a00;
   background: linear-gradient(180deg, #ffd083, #ffb545 60%);

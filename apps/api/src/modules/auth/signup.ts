@@ -114,7 +114,7 @@ export const signupRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post("/v1/auth/business", {
     preHandler: app.authenticate,
     config: { rateLimit: { max: 10, timeWindow: "10 minutes" } },
-    schema: { body: z.object({ businessName: BusinessName, currency: Currency, timezone: Timezone, invite: Token.optional(), acceptTerms: z.literal(true) }) },
+    schema: { body: z.object({ businessName: BusinessName, industry: z.string().trim().max(80).optional(), currency: Currency, timezone: Timezone, invite: Token.optional(), acceptTerms: z.literal(true) }) },
   }, async (req) => {
     if (!clerkEnabled() || isPlatformStaff(req.user)) throw forbidden("This is for new customers");
     const { invite, acceptTerms: _ok, ...b } = req.body;

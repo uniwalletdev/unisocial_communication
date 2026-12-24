@@ -74,7 +74,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get("/v1/auth/me", { preHandler: app.authenticate }, async (req) => {
     const user = await prisma.user.findUnique({
       where: { id: req.user.sub },
-      include: { memberships: { include: { tenant: { select: { id: true, name: true, slug: true } } } } },
+      include: { memberships: { include: { tenant: { select: { id: true, name: true, slug: true, modules: true, billingStatus: true, industry: true } } } } },
     });
     if (!user) throw unauthorized();
     return {

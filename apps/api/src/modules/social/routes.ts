@@ -9,6 +9,7 @@ import { isWebUrl } from "../../lib/origins.js";
 import { prisma } from "../../lib/prisma.js";
 import { tenantContext } from "../../plugins/auth.js";
 import { requireSubscription } from "../billing/access.js";
+import { connectInstagramChat } from "../chat/connect.js";
 import { createConnectLink, findConnectLink, revokeConnectLink } from "./connect-links.js";
 import { listProviders, requireConfiguredProvider } from "./providers/index.js";
 import { publicAccount, upsertConnectedProfiles } from "./service.js";
@@ -162,6 +163,7 @@ export const socialRoutes: FastifyPluginAsyncZod = async (app) => {
         return back({ error: `No ${provider.label} accounts were found for this login` });
       }
       const accounts = await upsertConnectedProfiles(saved.tenantId, profiles);
+      await connectInstagramChat(saved.tenantId, profiles).catch((e) => req.log.warn({ err: e }, "Instagram chat not connected"));
       await audit({
         action: "social.connect", tenantId: saved.tenantId, userId: saved.userId, entity: "SocialAccount",
         data: { platform: saved.platform, accounts: accounts.map((a) => a.handle) },

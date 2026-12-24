@@ -16,6 +16,7 @@ import { chatWebhooks } from "./modules/chat/webhooks.js";
 import { authRoutes } from "./modules/auth/routes.js";
 import { signupRoutes } from "./modules/auth/signup.js";
 import { billingRoutes, billingWebhook } from "./modules/billing/routes.js";
+import { mediaRoutes } from "./modules/media/routes.js";
 import { commerceRoutes } from "./modules/commerce/routes.js";
 import { publicRoutes } from "./modules/commerce/public.js";
 import { contentRoutes } from "./modules/content/routes.js";
@@ -77,6 +78,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(tenantRoutes);
   await app.register(socialRoutes);
   await app.register(contentRoutes);
+  await app.register(mediaRoutes);
   await app.register(aiRoutes);
   await app.register(commerceRoutes);
   await app.register(analyticsRoutes);

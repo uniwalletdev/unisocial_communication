@@ -88,6 +88,18 @@ export async function handleIncoming(m: IncomingMessage): Promise<{ replies: Rep
   return { replies: result.replies, conversationId: conv.id, orderId: result.orderId };
 }
 
+/** The owner answered from the WhatsApp app on their own phone: keep a copy and let them carry on without the assistant. */
+export async function ownerRepliedElsewhere(conn: ChatConnection, customerId: string, text: string, externalId: string) {
+  if (await prisma.chatMessage.findUnique({ where: { externalId } })) return;
+  const quiet = { connectionId: conn.id, botPausedUntil: pauseUntil(), lastMessageAt: new Date(), unread: 0 };
+  const conv = await prisma.conversation.upsert({
+    where: { tenantId_channel_customerId: { tenantId: conn.tenantId, channel: conn.channel, customerId } },
+    update: quiet,
+    create: { tenantId: conn.tenantId, channel: conn.channel, customerId, customerPhone: conn.channel === "WHATSAPP" ? `+${customerId}` : null, ...quiet },
+  });
+  await prisma.chatMessage.create({ data: { conversationId: conv.id, author: "STAFF", text, externalId } });
+}
+
 /** Staff typed a reply in the portal inbox. The assistant steps back so it doesn't talk over them. */
 export async function sendStaffMessage(conversationId: string, text: string) {
   const conv = await prisma.conversation.findUniqueOrThrow({ where: { id: conversationId }, include: { connection: true } });

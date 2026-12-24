@@ -44,7 +44,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
-const control = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm placeholder:text-gray-400 focus:border-brand-500 focus:outline-none";
+const control = "w-full rounded-lg border border-line bg-white px-3 py-2 text-base sm:text-sm placeholder:text-gray-400 focus:border-brand-500 focus:outline-none";
 export const Input = (p: InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(control, p.className)} />;
 export const Textarea = (p: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea rows={4} {...p} className={cx(control, p.className)} />;
 export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(control, p.className)} />;

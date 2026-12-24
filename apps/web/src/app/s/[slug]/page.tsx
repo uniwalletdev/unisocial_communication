@@ -29,7 +29,7 @@ function StoreInner() {
   // Keep the menu's own order, grouped by category.
   const sections: { name: string; items: Store["products"] }[] = [];
   for (const p of store.products) {
-    const name = p.category ?? "Menu";
+    const name = p.category ?? (store.products.some((x) => x.category) ? "More" : "Menu");
     const s = sections.find((x) => x.name === name) ?? (sections.push({ name, items: [] }), sections[sections.length - 1]!);
     s.items.push(p);
   }

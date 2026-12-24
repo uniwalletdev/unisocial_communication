@@ -1,5 +1,4 @@
 import type { ContentType, SocialPlatform, Tenant } from "../../generated/prisma/client.js";
-import { badRequest } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { hasAccess, reserveAiPosts } from "../billing/access.js";
 import { createContent, scheduleContent } from "../content/service.js";
@@ -44,8 +43,9 @@ export async function generateForTenant(tenant: Tenant, userId: string | null, o
     prisma.socialAccount.findMany({ where: { tenantId: tenant.id, status: "CONNECTED" } }),
     topPerformingCaptions(tenant.id),
   ]);
-  const platforms = opts.platforms?.length ? opts.platforms : [...new Set(accounts.map((a) => a.platform))];
-  if (!platforms.length) throw badRequest("Connect at least one social account or choose platforms");
+  // Nothing connected yet: write for the two most people use, so they can still share the posts from their phone.
+  const connected = [...new Set(accounts.map((a) => a.platform))];
+  const platforms: SocialPlatform[] = opts.platforms?.length ? opts.platforms : connected.length ? connected : ["INSTAGRAM", "FACEBOOK"];
 
   const req: GenerateRequest = {
     brand: {
@@ -66,13 +66,15 @@ export async function generateForTenant(tenant: Tenant, userId: string | null, o
   const created = [];
   for (const post of plan.posts.slice(0, opts.count)) {
     const product = post.productName ? products.find((p) => p.name.toLowerCase() === post.productName!.toLowerCase()) : undefined;
+    const promoted = product ?? (products.length === 1 ? products[0] : undefined);
     const item = await createContent(tenant, userId, {
       type: post.type,
       title: post.title,
       caption: post.caption,
       hashtags: post.hashtags,
       reelScript: post.reelScript ? `${post.reelScript}\n\nMedia brief: ${post.mediaBrief}` : `Media brief: ${post.mediaBrief}`,
-      productId: product?.id ?? (products.length === 1 ? products[0]!.id : null),
+      productId: promoted?.id ?? null,
+      mediaUrls: promoted?.imageUrls.slice(0, 1) ?? [],
       campaignId: opts.campaignId ?? null,
       variants: post.variants.filter((v) => platforms.includes(v.platform)),
     }, "AI");
