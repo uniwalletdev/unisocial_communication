@@ -12,12 +12,18 @@ const SCOPES = [
   "instagram_manage_insights",
   "business_management",
 ];
+/** Also asked for when chat ordering is set up, so Instagram messages work from the same approval. */
+const CHAT_SCOPES = ["instagram_manage_messages", "pages_manage_metadata", "pages_messaging"];
+const scopes = () => (config.META_WEBHOOK_VERIFY_TOKEN ? [...SCOPES, ...CHAT_SCOPES] : SCOPES);
 
 const configured = () => Boolean(config.META_APP_ID && config.META_APP_SECRET);
 
 function authorizationUrl({ state, redirectUri }: { state: string; redirectUri: string }) {
   return "https://www.facebook.com/v23.0/dialog/oauth?" +
-    new URLSearchParams({ client_id: config.META_APP_ID!, redirect_uri: redirectUri, state, scope: SCOPES.join(","), response_type: "code" });
+    new URLSearchParams({
+      client_id: config.META_APP_ID!, redirect_uri: redirectUri, state, response_type: "code",
+      ...(config.META_LOGIN_CONFIG_ID ? { config_id: config.META_LOGIN_CONFIG_ID, override_default_response_type: "true" } : { scope: scopes().join(",") }),
+    });
 }
 
 interface PageInfo {
@@ -43,23 +49,31 @@ async function loadPages(code: string, redirectUri: string): Promise<PageInfo[]>
   return pages.data.data;
 }
 
+/** One approval connects both: each Page, and the Instagram account linked to it. */
+async function pagesAndInstagram({ code, redirectUri }: { code: string; redirectUri: string }): Promise<ConnectedProfile[]> {
+  return (await loadPages(code, redirectUri)).flatMap((p) => {
+    const tokens = { accessToken: p.access_token, scopes: scopes() };
+    const out: ConnectedProfile[] = [{
+      platform: "FACEBOOK", externalId: p.id, handle: p.name, displayName: p.name, avatarUrl: p.picture?.data?.url, tokens,
+    }];
+    const ig = p.instagram_business_account;
+    if (ig) {
+      out.push({
+        platform: "INSTAGRAM", externalId: ig.id, handle: ig.username ? `@${ig.username}` : ig.id, displayName: ig.name ?? ig.username,
+        avatarUrl: ig.profile_picture_url, tokens, metadata: { pageId: p.id, pageName: p.name },
+      });
+    }
+    return out;
+  });
+}
+
 export const facebookProvider: SocialProvider = {
   platform: "FACEBOOK",
   label: "Facebook Page",
   usesPkce: false,
   isConfigured: configured,
   authorizationUrl,
-  async exchangeCode({ code, redirectUri }) {
-    const pages = await loadPages(code, redirectUri);
-    return pages.map<ConnectedProfile>((p) => ({
-      platform: "FACEBOOK",
-      externalId: p.id,
-      handle: p.name,
-      displayName: p.name,
-      avatarUrl: p.picture?.data?.url,
-      tokens: { accessToken: p.access_token, scopes: SCOPES },
-    }));
-  },
+  exchangeCode: pagesAndInstagram,
   validate: () => null,
   async publish(acc, input) {
     const media = input.mediaUrls[0];
@@ -106,27 +120,11 @@ async function waitForContainer(acc: AccountCredentials, containerId: string) {
 
 export const instagramProvider: SocialProvider = {
   platform: "INSTAGRAM",
-  label: "Instagram (Business/Creator)",
+  label: "Instagram",
   usesPkce: false,
   isConfigured: configured,
   authorizationUrl,
-  async exchangeCode({ code, redirectUri }) {
-    const pages = await loadPages(code, redirectUri);
-    return pages
-      .filter((p) => p.instagram_business_account)
-      .map<ConnectedProfile>((p) => {
-        const ig = p.instagram_business_account!;
-        return {
-          platform: "INSTAGRAM",
-          externalId: ig.id,
-          handle: ig.username ? `@${ig.username}` : ig.id,
-          displayName: ig.name ?? ig.username,
-          avatarUrl: ig.profile_picture_url,
-          tokens: { accessToken: p.access_token, scopes: SCOPES },
-          metadata: { pageId: p.id, pageName: p.name },
-        };
-      });
-  },
+  exchangeCode: pagesAndInstagram,
   validate(input) {
     if (input.mediaUrls.length === 0) return "Instagram posts need at least one image or video";
     return null;

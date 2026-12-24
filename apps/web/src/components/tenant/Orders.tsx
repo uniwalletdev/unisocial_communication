@@ -8,66 +8,15 @@ const Select = ({ className: _c, ...p }: SelectHTMLAttributes<HTMLSelectElement>
   <select {...p} className="rounded-md border border-line bg-white px-2 py-1 text-xs focus:border-brand-500 focus:outline-none" />
 );
 import { api, errorText } from "@/lib/api";
-import { money, pretty, PLATFORM_LABEL } from "@/lib/format";
-import type { Order, OrderStage, ProductOption, StoreSettings, Tenant } from "@/lib/types";
+import { toMinor } from "@/lib/business";
+import { money, PLATFORM_LABEL } from "@/lib/format";
+import type { Order, OrderStage, StoreSettings, Tenant } from "@/lib/types";
 
 type Notify = (kind: "error" | "success", text: string) => void;
 
-/** Parse "45,000" / "45000.50" / "£65" into minor units. */
-export const toMinor = (v: unknown) => Math.round(Number(String(v ?? "0").replace(/[^0-9.]/g, "")) * 100);
-
-export interface ImportRow { name: string; category?: string; description?: string; priceMinor?: number; options?: ProductOption[]; allergens?: string[] }
-
-/**
- * Menu pasted from a sheet or typed, one line per dish size:
- *   Category | Dish | Size | Serves | Price | Allergens | Description
- * Tabs work too (paste straight from Google Sheets / Excel). Lines for the same dish become its sizes.
- */
-export function parseMenu(text: string): { rows: ImportRow[]; errors: string[] } {
-  const rows: ImportRow[] = [];
-  const errors: string[] = [];
-  text.split(/\r?\n/).forEach((line, n) => {
-    if (!line.trim() || /^\s*category\s*[|\t]/i.test(line)) return;
-    const c = line.split(/\t|\|/).map((s) => s.trim());
-    const [category, name, size, serves, price, allergens, description] = c;
-    if (!name || !price || Number.isNaN(toMinor(price)) || toMinor(price) <= 0) { errors.push(`Line ${n + 1}: needs at least a dish name and a price`); return; }
-    let row = rows.find((r) => r.name.toLowerCase() === name.toLowerCase());
-    if (!row) {
-      row = { name, category: category || undefined, description: description || undefined, allergens: allergens ? allergens.split(/[,;]/).map((s) => s.trim()).filter(Boolean) : [] };
-      rows.push(row);
-    }
-    if (size) (row.options ??= []).push({ label: size, serves: serves || undefined, priceMinor: toMinor(price) });
-    else row.priceMinor = toMinor(price);
-  });
-  return { rows, errors };
-}
-
-export function MenuImportCard({ tenant, onDone, notify }: { tenant: Tenant; onDone: () => void; notify: Notify }) {
-  const [text, setText] = useState("");
-  const { rows, errors } = parseMenu(text);
-  const sizes = rows.reduce((n, r) => n + (r.options?.length ?? 1), 0);
-  return (
-    <Card title="Import menu / catalogue">
-      <p className="mb-2 text-sm text-muted">
-        One line per dish or size: <code className="text-xs">Category | Dish | Size | Serves | Price | Allergens | Description</code>.
-        Paste straight from a spreadsheet. Lines with the same dish become its sizes. Dishes already on the menu are updated, not duplicated.
-      </p>
-      <Textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder={"Rice | Jollof Rice | 4L | 5–7 | 25 | | Smoky party jollof\nRice | Jollof Rice | 12L | 15–20 | 65\nParty Packs | Small Chops Box | | | 15 | Gluten, Egg | Puff-puff, samosa, spring rolls"} className="font-mono text-xs" />
-      {text && <p className="mt-2 text-xs text-muted">{rows.length} dishes, {sizes} prices ready{errors.length ? `, ${errors.length} line(s) skipped: ${errors.slice(0, 3).join("; ")}` : ""}.</p>}
-      <Button size="sm" className="mt-3" disabled={rows.length === 0} onClick={async () => {
-        try {
-          const r = await api<{ created: number; updated: number }>(`/v1/tenants/${tenant.id}/products/import`, { body: { products: rows } });
-          notify("success", `Menu imported: ${r.created} new, ${r.updated} updated`);
-          setText("");
-          onDone();
-        } catch (e) { notify("error", errorText(e)); }
-      }}>Import {rows.length || ""} dishes</Button>
-    </Card>
-  );
-}
-
 const STAGES: OrderStage[] = ["NEW", "DEPOSIT_PAID", "CONFIRMED", "DELIVERED", "CANCELLED"];
 const STAGE_TONE: Record<OrderStage, string> = { NEW: "PENDING", DEPOSIT_PAID: "SCHEDULED", CONFIRMED: "APPROVED", DELIVERED: "PAID", CANCELLED: "CANCELLED" };
+const STAGE_NAME: Record<OrderStage, string> = { NEW: "New", DEPOSIT_PAID: "Deposit paid", CONFIRMED: "Confirmed", DELIVERED: "Done", CANCELLED: "Cancelled" };
 const day = (d: string) => new Date(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
 export function OrdersCard({ tenant, orders, manage, onChange, notify, className }: { tenant: Tenant; orders: Order[]; manage: boolean; onChange: () => void; notify: Notify; className?: string }) {
@@ -78,7 +27,7 @@ export function OrdersCard({ tenant, orders, manage, onChange, notify, className
     catch (e) { notify("error", errorText(e)); }
   };
   return (
-    <Card title="Orders" className={className} action={
+    <Card title="Your orders" className={className} action={
       <Select value={filter} onChange={(e) => setFilter(e.target.value as "open" | "all")} className="w-auto py-1 text-xs" aria-label="Show orders">
         <option value="open">Open orders</option><option value="all">All orders</option>
       </Select>
@@ -108,19 +57,19 @@ export function OrdersCard({ tenant, orders, manage, onChange, notify, className
                 <ul className="mt-1 text-xs">{lines.map((l, i) => <li key={i}>{l.quantity} × {l.name}{l.option ? ` (${l.option})` : ""}</li>)}</ul>
                 {o.notes && <p className="mt-1 whitespace-pre-line text-xs text-muted">“{o.notes}”</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Badge tone={STAGE_TONE[o.stage]}>{o.stage}</Badge>
+                  <Badge tone={STAGE_TONE[o.stage]}>{STAGE_NAME[o.stage]}</Badge>
                   {o.status === "PAID" && <Badge>PAID</Badge>}
                   {manage && (
                     <>
                       <Select value={o.stage} aria-label={`Stage for order ${o.ref}`} className="w-auto py-1 text-xs" onChange={(e) => {
                         const stage = e.target.value as OrderStage;
                         const deposit = stage === "DEPOSIT_PAID" && !o.depositMinor ? Math.round(o.amountMinor * (tenant.storeSettings?.depositPercent ?? 0) / 100) || null : undefined;
-                        update(o, { stage, ...(deposit ? { depositMinor: deposit } : {}) }, `Order #${o.ref}: ${pretty(stage)}`);
+                        update(o, { stage, ...(deposit ? { depositMinor: deposit } : {}) }, `Order #${o.ref}: ${STAGE_NAME[stage]}`);
                       }}>
-                        {STAGES.map((s) => <option key={s} value={s}>{pretty(s)}</option>)}
+                        {STAGES.map((s) => <option key={s} value={s}>{STAGE_NAME[s]}</option>)}
                       </Select>
                       {o.status !== "PAID" && o.stage !== "CANCELLED" && (
-                        <Button size="sm" variant="ghost" onClick={() => update(o, { status: "PAID" }, `Order #${o.ref} marked fully paid`)}>Mark fully paid</Button>
+                        <Button size="sm" variant="ghost" onClick={() => update(o, { status: "PAID" }, `Order #${o.ref} marked fully paid`)}>Mark as paid</Button>
                       )}
                       {o.customerPhone && (
                         <a className="text-xs text-brand-600 hover:underline" target="_blank" rel="noreferrer"
@@ -148,12 +97,12 @@ export function PrepListCard({ tenant, refreshKey }: { tenant: Tenant; refreshKe
   const load = useCallback(() => api<Prep>(`/v1/tenants/${tenant.id}/prep-list?days=${days}`).then(setPrep).catch(() => setPrep(null)), [tenant.id, days]);
   useEffect(() => { load(); }, [load, refreshKey]);
   return (
-    <Card title="Prep & shopping list" action={
+    <Card title="What to make" action={
       <Select value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-auto py-1 text-xs" aria-label="Period">
         <option value={7}>Next 7 days</option><option value={14}>Next 14 days</option><option value={30}>Next 30 days</option>
       </Select>
     }>
-      {!prep || prep.items.length === 0 ? <p className="text-sm text-muted">Nothing to cook in this period.</p> : (
+      {!prep || prep.items.length === 0 ? <p className="text-sm text-muted">Nothing to make in these dates.</p> : (
         <>
           <ul className="space-y-1 text-sm">
             {prep.items.map((i) => (
@@ -178,11 +127,12 @@ export function PrepListCard({ tenant, refreshKey }: { tenant: Tenant; refreshKe
 
 export function StoreSettingsCard({ tenant, notify, onSaved }: { tenant: Tenant; notify: Notify; onSaved: () => void }) {
   const [s, setS] = useState<StoreSettings | null>(null);
-  useEffect(() => { api<StoreSettings>(`/v1/tenants/${tenant.id}/store-settings`).then(setS).catch(() => {}); }, [tenant.id]);
+  const [ask, setAsk] = useState(false);
+  useEffect(() => { api<StoreSettings>(`/v1/tenants/${tenant.id}/store-settings`).then((x) => { setS(x); setAsk(x.askEventDetails); }).catch(() => {}); }, [tenant.id]);
   if (!s) return null;
   return (
-    <Card title="Ordering rules">
-      <form className="space-y-3" onSubmit={async (e) => {
+    <Card title="How ordering works">
+      <form className="space-y-4" onSubmit={async (e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         const n = (k: string) => Number(f.get(k) || 0);
@@ -190,26 +140,60 @@ export function StoreSettingsCard({ tenant, notify, onSaved }: { tenant: Tenant;
           await api(`/v1/tenants/${tenant.id}/store-settings`, {
             method: "PUT",
             body: {
-              askEventDetails: f.get("askEventDetails") === "on", minNoticeDays: n("minNoticeDays"), maxOrdersPerDay: n("maxOrdersPerDay"),
+              askEventDetails: ask, minNoticeDays: ask ? n("minNoticeDays") : s.minNoticeDays, maxOrdersPerDay: ask ? n("maxOrdersPerDay") : s.maxOrdersPerDay,
               depositPercent: n("depositPercent"), minOrderMinor: toMinor(f.get("minOrder")),
               deliveryInfo: String(f.get("deliveryInfo") || "") || undefined, terms: String(f.get("terms") || "") || undefined,
             },
           });
-          notify("success", "Ordering rules saved");
+          notify("success", "Saved");
           onSaved();
         } catch (err) { notify("error", errorText(err)); }
       }}>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="askEventDetails" defaultChecked={s.askEventDetails} /> Ask for date, guests, delivery or collection</label>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Minimum notice (days)"><Input name="minNoticeDays" type="number" min={0} defaultValue={s.minNoticeDays} /></Field>
-          <Field label="Max orders per day" hint="0 = no limit"><Input name="maxOrdersPerDay" type="number" min={0} defaultValue={s.maxOrdersPerDay} /></Field>
-          <Field label="Deposit %"><Input name="depositPercent" type="number" min={0} max={100} defaultValue={s.depositPercent} /></Field>
-          <Field label={`Minimum order (${tenant.currency})`}><Input name="minOrder" inputMode="decimal" defaultValue={s.minOrderMinor ? s.minOrderMinor / 100 : ""} /></Field>
+        <label className="flex items-start gap-3 rounded-xl border border-line p-3 text-sm">
+          <input type="checkbox" className="mt-1" checked={ask} onChange={(e) => setAsk(e.target.checked)} />
+          <span><span className="block font-medium">People order for a date</span><span className="text-muted">Turn this on for catering, cakes and events. We&apos;ll ask for the date, guests, and delivery or collection.</span></span>
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {ask && <Field label="How many days' notice do you need?"><Input name="minNoticeDays" type="number" min={0} defaultValue={s.minNoticeDays} /></Field>}
+          {ask && <Field label="Most orders you can take in a day" hint="0 means no limit"><Input name="maxOrdersPerDay" type="number" min={0} defaultValue={s.maxOrdersPerDay} /></Field>}
+          <Field label="Deposit to confirm an order (%)" hint="0 means no deposit"><Input name="depositPercent" type="number" min={0} max={100} defaultValue={s.depositPercent} /></Field>
+          <Field label={`Smallest order you accept (${tenant.currency})`} hint="Leave blank for any size"><Input name="minOrder" inputMode="decimal" defaultValue={s.minOrderMinor ? s.minOrderMinor / 100 : ""} /></Field>
         </div>
-        <Field label="Delivery areas & fees"><Textarea name="deliveryInfo" rows={2} defaultValue={s.deliveryInfo ?? ""} /></Field>
-        <Field label="Terms (deposit, cancellation, allergens)"><Textarea name="terms" rows={3} defaultValue={s.terms ?? ""} /></Field>
-        <Button size="sm">Save rules</Button>
+        <Field label="Where you deliver, and what it costs"><Textarea name="deliveryInfo" rows={2} defaultValue={s.deliveryInfo ?? ""} placeholder="Free within 3 miles, £5 up to 10 miles" /></Field>
+        <Field label="Anything customers should know before ordering"><Textarea name="terms" rows={3} defaultValue={s.terms ?? ""} placeholder="Deposits, cancelling, allergies" /></Field>
+        <Button>Save</Button>
       </form>
+    </Card>
+  );
+}
+
+interface PaymentAccount { id: string; provider: string; active: boolean }
+
+/** Still needs a key from the payment company, so it's tucked away until there's a one-tap way. */
+export function PaymentsCard({ tenant, notify }: { tenant: Tenant; notify: Notify }) {
+  const [accounts, setAccounts] = useState<PaymentAccount[]>([]);
+  const load = useCallback(() => api<PaymentAccount[]>(`/v1/tenants/${tenant.id}/payment-accounts`).then(setAccounts).catch(() => {}), [tenant.id]);
+  useEffect(() => { load(); }, [load]);
+  const active = accounts.find((a) => a.active);
+  return (
+    <Card title="Getting paid">
+      <p className="text-sm text-muted">{active ? `Customers can pay online with ${active.provider.charAt(0)}${active.provider.slice(1).toLowerCase()}. The money goes straight to you.` : "Customers send their order on WhatsApp and pay you the way you agree with them, such as a bank transfer."}</p>
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer text-muted hover:text-ink">I already have a Stripe, Paystack or Flutterwave account</summary>
+        <form className="mt-3 max-w-md space-y-3" onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const f = new FormData(form);
+          try {
+            await api(`/v1/tenants/${tenant.id}/payment-accounts/${f.get("provider")}`, { method: "PUT", body: { secretKey: f.get("secretKey") } });
+            form.reset(); await load(); notify("success", "Online payment is on");
+          } catch (err) { notify("error", errorText(err)); }
+        }}>
+          <Field label="Company"><select name="provider" className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm"><option value="STRIPE">Stripe</option><option value="PAYSTACK">Paystack</option><option value="FLUTTERWAVE">Flutterwave</option></select></Field>
+          <Field label="Secret key" hint="From that company's website. We lock it away and never show it again."><Input name="secretKey" type="password" required autoComplete="off" /></Field>
+          <Button size="sm">Turn on online payment</Button>
+        </form>
+      </details>
     </Card>
   );
 }

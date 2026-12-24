@@ -6,6 +6,7 @@ import { INVITE_KEY } from "@/components/ClerkForms";
 import { AuthCard } from "@/components/Public";
 import { Alert, Button, Field, Input, Select, Spinner } from "@/components/ui";
 import { api, auth, errorText } from "@/lib/api";
+import { BUSINESS_TYPES } from "@/lib/business";
 import { COMPANY } from "@/lib/company";
 import { CURRENCIES } from "@/lib/format";
 import type { Me } from "@/lib/types";
@@ -53,14 +54,15 @@ function Welcome() {
         setBusy(true); setError("");
         try {
           const res = await api<{ tenantId: string }>("/v1/auth/business", {
-            body: { businessName: f.get("businessName"), currency: f.get("currency"), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined, invite, acceptTerms: f.get("terms") === "on" },
+            body: { businessName: f.get("businessName"), industry: f.get("industry") || undefined, currency: f.get("currency"), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined, invite, acceptTerms: f.get("terms") === "on" },
           });
           try { sessionStorage.removeItem(INVITE_KEY); } catch { /* fine */ }
-          router.replace(`/clients/${res.tenantId}/settings`);
+          router.replace(`/clients/${res.tenantId}`);
         } catch (err) { setError(errorText(err)); setBusy(false); }
       }}>
         {error && <Alert>{error}</Alert>}
         <Field label="Business name"><Input name="businessName" minLength={2} maxLength={120} autoComplete="organization" required /></Field>
+        <Field label="What kind of business?"><Select name="industry" required defaultValue=""><option value="" disabled>Choose one</option>{BUSINESS_TYPES.map((t) => <option key={t}>{t}</option>)}</Select></Field>
         <Field label="Currency you sell in"><Select name="currency" defaultValue="GBP">{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
         <label className="flex items-start gap-2 text-xs text-muted">
           <input type="checkbox" name="terms" required className="mt-0.5" />

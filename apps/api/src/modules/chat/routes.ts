@@ -7,7 +7,9 @@ import { encrypt, randomToken } from "../../lib/crypto.js";
 import { badRequest, notFound } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { tenantContext } from "../../plugins/auth.js";
+import { requireSubscription } from "../billing/access.js";
 import { orderRef } from "../commerce/service.js";
+import { connectWhatsApp, whatsappSignup } from "./connect.js";
 import { handleIncoming, sendStaffMessage } from "./service.js";
 
 const TenantParams = z.object({ tenantId: z.string() });
@@ -30,7 +32,7 @@ export const chatRoutes: FastifyPluginAsyncZod = async (app) => {
     const ctx = await tenantContext(req, req.params.tenantId);
     const conns = await prisma.chatConnection.findMany({ where: { tenantId: ctx.tenant.id }, orderBy: { channel: "asc" } });
     return {
-      connections: conns.map(({ accessTokenEnc: _t, ...c }) => c),
+      connections: conns.map(({ accessTokenEnc: _t, pinEnc: _p, ...c }) => c),
       webhook: {
         url: `${config.API_PUBLIC_URL}/v1/webhooks/meta`,
         verifyTokenSet: Boolean(config.META_WEBHOOK_VERIFY_TOKEN),
@@ -39,6 +41,7 @@ export const chatRoutes: FastifyPluginAsyncZod = async (app) => {
         appSecretSet: Boolean(config.META_APP_SECRET || config.INSTAGRAM_APP_SECRET),
       },
       links: customerLinks(conns, ctx.tenant.whatsappNumber),
+      whatsappSignup: whatsappSignup(),
     };
   });
 
@@ -61,15 +64,41 @@ export const chatRoutes: FastifyPluginAsyncZod = async (app) => {
     const taken = await prisma.chatConnection.findUnique({ where: { channel_externalId: { channel, externalId: b.externalId } } });
     if (taken && taken.tenantId !== ctx.tenant.id) throw badRequest("That account is already connected to another client");
     const data = {
-      externalId: b.externalId, handle: b.handle ?? null, botEnabled: b.botEnabled ?? existing?.botEnabled ?? true,
+      externalId: b.externalId, handle: b.handle ?? null, ...(existing && existing.externalId !== b.externalId ? { pageId: null } : {}), botEnabled: b.botEnabled ?? existing?.botEnabled ?? true,
       ...(b.accessToken ? { accessTokenEnc: encrypt(b.accessToken), lastError: null } : {}),
     };
     const conn = existing
       ? await prisma.chatConnection.update({ where: { id: existing.id }, data })
       : await prisma.chatConnection.create({ data: { ...data, accessTokenEnc: encrypt(b.accessToken!), tenantId: ctx.tenant.id, channel } });
     await audit({ action: "chat.connect", tenantId: ctx.tenant.id, userId: ctx.userId, entity: "ChatConnection", entityId: conn.id, data: { channel } });
-    const { accessTokenEnc: _t, ...safe } = conn;
+    const { accessTokenEnc: _t, pinEnc: _p, ...safe } = conn;
     return safe;
+  });
+
+  /** The customer finished WhatsApp's own pop-up: swap its one-time code for access and start listening for messages. */
+  app.post("/v1/tenants/:tenantId/chat/whatsapp-signup", {
+    config: { rateLimit: { max: 10, timeWindow: "10 minutes" } },
+    schema: {
+      params: TenantParams,
+      body: z.object({
+        code: z.string().min(10).max(2000), wabaId: z.string().regex(/^\d{5,30}$/),
+        phoneNumberId: z.string().regex(/^\d{5,30}$/).optional(), usesBusinessApp: z.boolean().default(false),
+      }),
+    },
+  }, async (req) => {
+    const ctx = await tenantContext(req, req.params.tenantId, { minRole: "MANAGER", module: "SELL" });
+    requireSubscription(ctx.tenant);
+    const conn = await connectWhatsApp(ctx.tenant, req.body);
+    await audit({ action: "chat.connect", tenantId: ctx.tenant.id, userId: ctx.userId, entity: "ChatConnection", entityId: conn.id, data: { channel: "WHATSAPP" } });
+    return { handle: conn.handle };
+  });
+
+  app.patch("/v1/tenants/:tenantId/chat/connections/:channel", {
+    schema: { params: TenantParams.extend({ channel: z.enum(ChatChannel) }), body: z.object({ botEnabled: z.boolean() }) },
+  }, async (req) => {
+    const ctx = await tenantContext(req, req.params.tenantId, { minRole: "MANAGER" });
+    await prisma.chatConnection.updateMany({ where: { tenantId: ctx.tenant.id, channel: req.params.channel }, data: req.body });
+    return req.body;
   });
 
   app.delete("/v1/tenants/:tenantId/chat/connections/:channel", {

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { isStaff, useMe } from "@/components/AppShell";
 import { InviteButton } from "@/components/InviteButton";
@@ -15,6 +16,7 @@ interface Row {
 interface TenantLite { id: string; name: string; plan: string; status: string; socialAccounts: { platform: string; status: string }[] }
 
 export default function ClientsPage() {
+  const router = useRouter();
   const me = useMe();
   const staff = isStaff(me);
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -26,13 +28,17 @@ export default function ClientsPage() {
     if (staff) api<Row[]>("/v1/analytics/portfolio?days=30").then(setRows).catch((e) => setError(errorText(e)));
   }, [staff]);
 
+  const only = !staff && tenants?.length === 1 ? tenants[0]!.id : null;
+  useEffect(() => { if (only) router.replace(`/clients/${only}`); }, [only, router]);
+
   if (error) return <Alert>{error}</Alert>;
+  if (only) return <Spinner />;
   if (!tenants || (staff && !rows)) return <Spinner />;
 
   if (!staff) {
     return (
       <>
-        <PageHeader title="My business" />
+        <PageHeader title="My businesses" />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {tenants.map((t) => (
             <Link key={t.id} href={`/clients/${t.id}`} className="glass rounded-2xl p-5 hover:!border-brand-500">

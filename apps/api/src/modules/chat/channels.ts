@@ -71,12 +71,13 @@ export const metaTransport: ChatTransport = {
     const token = decrypt(conn.accessTokenEnc);
     const v = config.META_GRAPH_VERSION;
     if (conn.channel === "WHATSAPP") return post(`https://graph.facebook.com/${v}/${conn.externalId}/messages`, token, whatsappPayload(to, reply));
+    if (conn.pageId) return post(`https://graph.facebook.com/${v}/${conn.pageId}/messages`, token, instagramPayload(to, reply));
     return post(`https://graph.instagram.com/${v}/${conn.externalId}/messages`, token, instagramPayload(to, reply));
   },
   async profile(conn, userId) {
     if (conn.channel !== "INSTAGRAM") return null;
     const token = decrypt(conn.accessTokenEnc);
-    const res = await fetch(`https://graph.instagram.com/${config.META_GRAPH_VERSION}/${userId}?fields=name,username`, { headers: { authorization: `Bearer ${token}` } });
+    const res = await fetch(`https://${conn.pageId ? "graph.facebook.com" : "graph.instagram.com"}/${config.META_GRAPH_VERSION}/${userId}?fields=name,username`, { headers: { authorization: `Bearer ${token}` } });
     return res.ok ? ((await res.json()) as { name?: string; username?: string }) : null;
   },
 };

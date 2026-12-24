@@ -110,3 +110,20 @@ before onboarding clients on it.
 - Media library with uploads to S3/R2 (today posts take media URLs)
 - Image/video upload for LinkedIn and X posts
 - WhatsApp Business (Cloud API) inbox, so chats and orders are captured automatically
+
+## Connecting accounts (what customers see and what we set up once)
+
+Customers never see keys, IDs or webhooks. The platform owner sets these up once, in Railway on the API and worker:
+
+- **Facebook & Instagram:** `META_APP_ID`, `META_APP_SECRET`, and `META_LOGIN_CONFIG_ID` if the app uses Facebook Login for Business.
+  One approval connects each Page and its linked Instagram account. With `META_WEBHOOK_VERIFY_TOKEN` set, Instagram messages are connected too.
+  Return address: `{API_PUBLIC_URL}/v1/oauth/facebook/callback`.
+- **WhatsApp assistant:** the same app plus `META_WHATSAPP_CONFIG_ID` (an Embedded Signup configuration; ask for a token that doesn't expire).
+  Meta must approve us as a Tech Provider. Allow the website's domain in the app, and subscribe the webhook to `messages` and `smb_message_echoes`.
+  The second one tells us when the owner replies from the WhatsApp Business app, so the assistant goes quiet.
+- **TikTok, YouTube, LinkedIn, X:** `{NAME}_CLIENT_ID` / `_CLIENT_SECRET` (TikTok uses `TIKTOK_CLIENT_KEY`). Return address `{API_PUBLIC_URL}/v1/oauth/{name}/callback`.
+
+A network shows as "Opening soon" until its keys are set. Without any of them, customers can still take orders on their own WhatsApp number
+(the shop page writes the order out) and share posts from their phone's own share menu.
+
+Photos are shrunk to JPEG in the browser and kept in Postgres (`MediaFile`), served at `/media/{id}.jpg`. Limits: 60 on free, 1,000 on a plan.

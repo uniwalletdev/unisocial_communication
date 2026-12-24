@@ -37,6 +37,10 @@ const EnvSchema = z.object({
   /** Any long random string; typed into Meta's webhook setup so Meta can prove it's talking to us. */
   META_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
   META_GRAPH_VERSION: z.string().default("v21.0"),
+  /** Facebook Login for Business configuration. Without it, the permissions are asked for one by one. */
+  META_LOGIN_CONFIG_ID: z.string().trim().optional(),
+  /** WhatsApp Embedded Signup configuration: lets customers connect WhatsApp in a pop-up. */
+  META_WHATSAPP_CONFIG_ID: z.string().trim().optional(),
   TIKTOK_CLIENT_KEY: z.string().optional(),
   TIKTOK_CLIENT_SECRET: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),

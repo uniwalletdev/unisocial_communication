@@ -1,5 +1,5 @@
 export type Role = "OWNER" | "MANAGER" | "APPROVER" | "VIEWER";
-export interface Me { id: string; email: string; name: string; platformRole: "ADMIN" | "STAFF" | "NONE"; memberships: { role: Role; tenant: { id: string; name: string; slug: string } }[] }
+export interface Me { id: string; email: string; name: string; platformRole: "ADMIN" | "STAFF" | "NONE"; memberships: { role: Role; tenant: { id: string; name: string; slug: string; modules: string[]; billingStatus: string | null; industry: string | null } }[] }
 export interface Tenant {
   id: string; name: string; slug: string; industry: string | null; country: string | null; currency: string; timezone: string;
   status: string; plan: string; storeSettings?: StoreSettings | null; autopilotLevel: "MANUAL" | "ASSISTED" | "AUTOPILOT"; modules: string[]; whatsappNumber: string | null;

@@ -183,6 +183,7 @@ export const commerceRoutes: FastifyPluginAsyncZod = async (app) => {
     const order = await prisma.order.create({
       data: {
         tenantId: ctx.tenant.id, productId: product?.id, linkId: link?.id, channel: b.channel, quantity: b.quantity,
+        stage: b.paid ? "DELIVERED" : "NEW", // already dealt with, so it isn't a new order to confirm
         amountMinor, currency: product?.currency ?? ctx.tenant.currency,
         customerName: b.customerName, customerPhone: b.customerPhone, customerEmail: b.customerEmail,
       },

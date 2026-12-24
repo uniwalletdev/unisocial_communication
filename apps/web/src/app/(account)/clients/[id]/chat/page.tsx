@@ -1,5 +1,7 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isStaff, useMe } from "@/components/AppShell";
 import { can, useTenant } from "@/components/tenant/TenantContext";
 import { Alert, Badge, Button, Card, Empty, Field, Input, PageHeader, Spinner } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
@@ -62,7 +64,7 @@ function TryChat({ tenantId, channel, setChannel }: { tenantId: string; channel:
       </div>
     }>
       <p className="mb-3 text-xs text-muted">
-        This is exactly what customers get in {channelName(channel)}. Orders you place here are real and show up in Store &amp; sales, so you can test the whole thing.
+        This is exactly what customers get in {channelName(channel)}. Orders you place here show up on your Orders page, so cancel them there when you&apos;ve finished trying it.
         {channel === "INSTAGRAM" && " On Instagram the assistant also asks for a phone number, because Instagram doesn't share it."}
       </p>
       <div className="h-[460px] space-y-2 overflow-y-auto rounded-lg bg-canvas p-3">
@@ -263,18 +265,25 @@ function Connect({ tenantId, canEdit }: { tenantId: string; canEdit: boolean }) 
 
 export default function ChatPage() {
   const { tenant } = useTenant();
-  const [tab, setTab] = useState<"inbox" | "try" | "connect">("try");
+  const staff = isStaff(useMe());
+  const [connected, setConnected] = useState<boolean | null>(null);
+  const [tab, setTab] = useState<"inbox" | "try" | "setup">("inbox");
   const [channel, setChannel] = useState<Channel>("WHATSAPP");
-  const tabs = [["try", "Try the chat"], ["inbox", "Inbox"], ["connect", "Connect WhatsApp & Instagram"]] as const;
+  useEffect(() => { api<ConnInfo>(`/v1/tenants/${tenant.id}/chat/connections`).then((i) => { setConnected(i.connections.length > 0); if (!i.connections.length) setTab("try"); }).catch(() => setConnected(false)); }, [tenant.id]);
+  if (connected === null) return <Spinner />;
+  const tabs = [["inbox", "Inbox"], ["try", "Try it as a customer"], ...(staff ? [["setup", "Technical setup"]] : [])] as [typeof tab, string][];
   return (
     <div>
-      <PageHeader title="Chat ordering" subtitle="Customers order inside WhatsApp and Instagram DMs. The assistant shows the menu, takes sizes, date and delivery, and puts the order in Store & sales." />
-      <div className="mb-4 flex flex-wrap gap-1">
-        {tabs.map(([k, label]) => <Button key={k} size="sm" variant={tab === k ? "primary" : "secondary"} onClick={() => setTab(k)}>{label}</Button>)}
+      <PageHeader title="Messages" subtitle="An assistant that shows your menu, answers with prices and takes the order. It steps back whenever you reply." />
+      {!connected && (
+        <div className="mb-4"><Alert kind="info">Your customers aren&apos;t talking to the assistant yet. Try it below, then <Link className="font-medium underline" href={`/clients/${tenant.id}/accounts`}>see what you can connect</Link>.</Alert></div>
+      )}
+      <div className="mb-4 flex flex-wrap gap-1.5">
+        {tabs.map(([k, label]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)} className={`rounded-full border px-4 py-2 text-sm ${tab === k ? "border-brand-500 bg-brand-50 font-medium text-brand-700" : "border-line text-muted hover:text-ink"}`}>{label}</button>)}
       </div>
       {tab === "try" && <TryChat tenantId={tenant.id} channel={channel} setChannel={setChannel} />}
       {tab === "inbox" && <Inbox tenantId={tenant.id} canReply={can(tenant, "APPROVER")} />}
-      {tab === "connect" && <Connect tenantId={tenant.id} canEdit={can(tenant, "MANAGER")} />}
+      {tab === "setup" && staff && <Connect tenantId={tenant.id} canEdit={can(tenant, "MANAGER")} />}
     </div>
   );
 }

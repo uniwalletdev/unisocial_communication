@@ -1,7 +1,9 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { ContentStatus, ContentType, SocialPlatform } from "../../generated/prisma/enums.js";
+import { config } from "../../config.js";
 import { audit } from "../../lib/audit.js";
+import { shortCode } from "../../lib/crypto.js";
 import { badRequest } from "../../lib/errors.js";
 import { prisma } from "../../lib/prisma.js";
 import { tenantContext } from "../../plugins/auth.js";
@@ -114,6 +116,26 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
         : { status: "PENDING_APPROVAL", rejectReason: null },
     });
     await audit({ action: "content.submit", tenantId: ctx.tenant.id, userId: ctx.userId, entity: "ContentItem", entityId: item.id, data: { status: updated.status } });
+    return updated;
+  });
+
+  /** The link to put in a post they share themselves, so its sales are counted. */
+  app.post("/v1/tenants/:tenantId/content/:contentId/share-link", { schema: { params: ItemParams } }, async (req) => {
+    const ctx = await tenantContext(req, req.params.tenantId);
+    const item = await loadContent(ctx.tenant.id, req.params.contentId);
+    if (!item.productId) throw badRequest("This post isn't about something you sell");
+    const found = await prisma.trackedLink.findFirst({ where: { tenantId: ctx.tenant.id, contentItemId: item.id, productId: item.productId, platform: null } });
+    const link = found ?? (await prisma.trackedLink.create({ data: { tenantId: ctx.tenant.id, code: shortCode(), contentItemId: item.id, productId: item.productId } }));
+    return { url: `${config.API_PUBLIC_URL}/l/${link.code}` };
+  });
+
+  /** They shared it from their own phone, so mark it as done. */
+  app.post("/v1/tenants/:tenantId/content/:contentId/shared", { schema: { params: ItemParams } }, async (req) => {
+    const ctx = await tenantContext(req, req.params.tenantId, { minRole: "APPROVER" });
+    const item = await loadContent(ctx.tenant.id, req.params.contentId);
+    if (["SCHEDULED", "PUBLISHING"].includes(item.status)) throw badRequest("This post is already scheduled. Cancel that first.");
+    const updated = await prisma.contentItem.update({ where: { id: item.id }, data: { status: "PUBLISHED", approvedAt: item.approvedAt ?? new Date(), approvedById: item.approvedById ?? ctx.userId } });
+    await audit({ action: "content.shared", tenantId: ctx.tenant.id, userId: ctx.userId, entity: "ContentItem", entityId: item.id });
     return updated;
   });
 

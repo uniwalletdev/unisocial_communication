@@ -10,10 +10,10 @@ export async function uniqueSlug(base: string) {
   return slug;
 }
 
-interface NewBusiness { businessName: string; currency: string; timezone: string; billed: boolean }
+interface NewBusiness { businessName: string; currency: string; timezone: string; industry?: string; billed: boolean }
 
 const businessData = (a: NewBusiness, slug: string, userId: string) => ({
-  name: a.businessName, slug, currency: a.currency, timezone: a.timezone, plan: "GROWTH" as const, modules: allowedModules("GROWTH"),
+  name: a.businessName, slug, currency: a.currency, timezone: a.timezone, industry: a.industry, plan: "GROWTH" as const, modules: allowedModules("GROWTH"),
   billingStatus: a.billed ? ("NONE" as const) : null,
   brand: { create: {} }, memberships: { create: { userId, role: "OWNER" as const } },
 });

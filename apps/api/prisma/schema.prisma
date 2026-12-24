@@ -133,6 +133,20 @@ model Tenant {
   auditLogs       AuditLog[]
   chatConnections ChatConnection[]
   conversations   Conversation[]
+  mediaFiles      MediaFile[]
+}
+
+/// A photo someone uploaded, already shrunk to a JPEG by their browser. Public at /media/{id}.jpg so networks can fetch it.
+model MediaFile {
+  id        String   @id @default(cuid())
+  tenantId  String
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
 }
 
 model BrandProfile {
@@ -528,6 +542,10 @@ model ChatConnection {
   /// What customers see, e.g. "+44 7700 900123" or "@amakaskitchen" – used for wa.me / ig.me links.
   handle         String?
   accessTokenEnc String // AES-256-GCM (lib/crypto.ts)
+  /// Instagram connected through its Facebook Page: messages are sent as that Page.
+  pageId         String?
+  /// WhatsApp two-step PIN we set when registering a new number (encrypted).
+  pinEnc         String?
   botEnabled     Boolean     @default(true)
   lastError      String?
   createdAt      DateTime    @default(now())

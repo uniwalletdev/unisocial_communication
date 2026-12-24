@@ -2,6 +2,7 @@
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Wordmark } from "@/components/Brand";
+import { NETWORKS, NetworkIcon } from "@/components/Networks";
 import { Alert, Button, Spinner } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { PLATFORM_LABEL } from "@/lib/format";
@@ -20,6 +21,7 @@ function ConnectInner() {
   const [busy, setBusy] = useState<string | null>(null);
   const path = `/v1/public/connect/${token}`;
   const detail = params.get("error");
+  const options = NETWORKS.filter((n) => info?.platforms.some((p) => p.platform === n.id));
 
   useEffect(() => {
     api<ConnectInfo>(path, { public: true }).then(setInfo).catch((e) => setError(errorText(e)));
@@ -59,13 +61,13 @@ function ConnectInner() {
           </div>
         )}
 
-        {info && (info.platforms.length === 0
+        {info && (options.length === 0
           ? <p className="text-sm text-muted">No networks are ready to connect yet. Please check back later.</p>
           : (
             <div className="space-y-2">
-              {info.platforms.map((p) => (
-                <Button key={p.platform} className="w-full" disabled={busy !== null} onClick={() => connect(p.platform)}>
-                  {busy === p.platform ? "Opening…" : `Connect ${p.label}`}
+              {options.map((n) => (
+                <Button key={n.id} variant="secondary" className="w-full !justify-start !px-3" disabled={busy !== null} onClick={() => connect(n.id)}>
+                  <span className="flex -space-x-2">{n.covers.map((c) => <NetworkIcon key={c} id={c} small />)}</span>{busy === n.id ? "Opening…" : `Connect ${n.name}`}
                 </Button>
               ))}
             </div>

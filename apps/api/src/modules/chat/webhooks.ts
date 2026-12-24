@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { config } from "../../config.js";
 import type { ChatChannel } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
-import { handleIncoming } from "./service.js";
+import { handleIncoming, ownerRepliedElsewhere } from "./service.js";
 
 type WaMessage = {
   from: string; id: string; type: string;
@@ -61,6 +61,13 @@ export const chatWebhooks: FastifyPluginAsync = async (app) => {
           const v = change.value ?? {};
           const phoneNumberId = (v.metadata as { phone_number_id?: string } | undefined)?.phone_number_id;
           const contacts = (v.contacts as Array<{ wa_id: string; profile?: { name?: string } }>) ?? [];
+          for (const echo of (v.message_echoes as Array<WaMessage & { to?: string }>) ?? []) {
+            if (!phoneNumberId || !echo.to) continue;
+            jobs.push(async () => {
+              const conn = await connectionFor("WHATSAPP", phoneNumberId);
+              if (conn) await ownerRepliedElsewhere(conn, echo.to!, echo.text?.body ?? "(attachment)", `wa:${echo.id}`);
+            });
+          }
           for (const msg of (v.messages as WaMessage[]) ?? []) {
             if (!phoneNumberId) continue;
             const pick = msg.interactive?.button_reply ?? msg.interactive?.list_reply;

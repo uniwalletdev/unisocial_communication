@@ -24,7 +24,7 @@ const BrandInput = z.object({
   toneOfVoice: z.string().max(300).optional(),
   primaryColor: z.string().max(20).optional(),
   secondaryColor: z.string().max(20).optional(),
-  logoUrl: z.url({ protocol: /^https?$/ }).optional(),
+  logoUrl: z.url({ protocol: /^https?$/ }).nullable().optional(),
   keywords: z.array(z.string()).max(50).optional(),
   bannedWords: z.array(z.string()).max(100).optional(),
   hashtags: z.array(z.string()).max(50).optional(),
