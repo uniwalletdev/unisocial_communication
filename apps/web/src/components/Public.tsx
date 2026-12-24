@@ -8,6 +8,7 @@ export const Logo = () => <Wordmark className="text-xl" />;
 export function AuthCard({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
   return (
     <main className="night grid place-items-center px-4 py-10">
+      <div className="sky slow" aria-hidden="true"><i /><i /><i /></div>
       <div className="glass w-full max-w-md space-y-5 rounded-[1.75rem] p-7 sm:p-9">
         <Link href="/" aria-label="UniSocial home" className="inline-block"><Logo /></Link>
         <div><h1 className="text-3xl font-bold leading-tight tracking-tight">{title}</h1>{intro && <p className="mt-1 text-sm text-muted">{intro}</p>}</div>

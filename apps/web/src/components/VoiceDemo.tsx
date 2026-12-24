@@ -21,7 +21,7 @@ export function VoiceDemo() {
       </div>
       <div className="glass mt-5 min-h-60 rounded-[1.75rem] p-6 sm:p-8" aria-live="polite">
         <p className="display text-2xl font-medium leading-snug sm:text-[1.7rem]">{p.text}</p>
-        <p className="mt-3 text-brand-600">{p.tags}</p>
+        <p className="mt-3 text-[#ffd07a]">{p.tags}</p>
         <p className="mt-6 text-sm text-muted">{p.note}</p>
       </div>
       <p className="mt-3 text-xs text-muted">Example posts. Yours are written from your own business details.</p>

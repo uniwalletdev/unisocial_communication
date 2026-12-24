@@ -29,6 +29,7 @@ export default function LoginPage() {
 
   return (
     <div className="night grid place-items-center px-4 py-10">
+      <div className="sky slow" aria-hidden="true"><i /><i /><i /></div>
       <form onSubmit={onSubmit} className="w-full max-w-md space-y-5 glass rounded-[1.75rem] p-7 sm:p-9">
         <div>
           <Link href="/" aria-label="UniSocial home" className="mb-5 inline-block"><Wordmark /></Link>
