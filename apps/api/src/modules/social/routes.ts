@@ -4,14 +4,48 @@ import { config } from "../../config.js";
 import { SocialPlatform } from "../../generated/prisma/enums.js";
 import { audit } from "../../lib/audit.js";
 import { pkceChallenge, randomToken } from "../../lib/crypto.js";
-import { badRequest, notFound } from "../../lib/errors.js";
+import { AppError, badRequest, notFound } from "../../lib/errors.js";
+import { isWebUrl } from "../../lib/origins.js";
 import { prisma } from "../../lib/prisma.js";
 import { tenantContext } from "../../plugins/auth.js";
+import { createConnectLink, findConnectLink, revokeConnectLink } from "./connect-links.js";
 import { listProviders, requireConfiguredProvider } from "./providers/index.js";
 import { publicAccount, upsertConnectedProfiles } from "./service.js";
 
 const callbackUrl = (platform: string) => `${config.API_PUBLIC_URL}/v1/oauth/${platform.toLowerCase()}/callback`;
+
+/** Remember who is connecting what, and return the platform's own consent page. */
+async function startConnect(o: { tenantId: string; userId: string; platform: SocialPlatform; redirectTo?: string }) {
+  const provider = requireConfiguredProvider(o.platform);
+  const state = randomToken();
+  const codeVerifier = provider.usesPkce ? randomToken(48) : undefined;
+  await prisma.oAuthState.create({
+    data: {
+      state, tenantId: o.tenantId, userId: o.userId, platform: provider.platform, codeVerifier,
+      redirectTo: o.redirectTo, expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+    },
+  });
+  return provider.authorizationUrl({
+    state, redirectUri: callbackUrl(provider.platform), codeChallenge: codeVerifier && pkceChallenge(codeVerifier),
+  });
+}
+
+/** What a client can pick on their connect page. The practice network only shows while no real one is set up. */
+function publicPlatforms() {
+  const ready = listProviders().filter((p) => p.configured);
+  const real = ready.filter((p) => p.platform !== "SANDBOX");
+  return (real.length ? real : ready).map(({ platform, label }) => ({ platform, label }));
+}
+
+async function openLink(token: string) {
+  const link = await findConnectLink(token);
+  const tenant = link && (await prisma.tenant.findUnique({ where: { id: link.tenantId } }));
+  if (!link || !tenant) throw new AppError(404, "link_expired", "This link has expired or was cancelled. Ask for a new one.");
+  return { link, tenant };
+}
+
 const TenantParams = z.object({ tenantId: z.string() });
+const LinkParams = z.object({ token: z.string().min(20).max(100) });
 
 export const socialRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get("/v1/platforms", { preHandler: app.authenticate }, async () => listProviders());
@@ -37,21 +71,60 @@ export const socialRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   }, async (req) => {
     const ctx = await tenantContext(req, req.params.tenantId, { minRole: "MANAGER" });
-    const provider = requireConfiguredProvider(req.body.platform);
-    const state = randomToken();
-    const codeVerifier = provider.usesPkce ? randomToken(48) : undefined;
-    if (req.body.redirectTo && !req.body.redirectTo.startsWith(config.WEB_PUBLIC_URL)) {
+    if (req.body.redirectTo && !isWebUrl(req.body.redirectTo)) {
       throw badRequest("redirectTo must be on the web app's origin");
     }
-    await prisma.oAuthState.create({
-      data: {
-        state, tenantId: ctx.tenant.id, userId: ctx.userId, platform: provider.platform, codeVerifier,
-        redirectTo: req.body.redirectTo, expiresAt: new Date(Date.now() + 15 * 60 * 1000),
-      },
-    });
     return {
-      authorizationUrl: provider.authorizationUrl({
-        state, redirectUri: callbackUrl(provider.platform), codeChallenge: codeVerifier && pkceChallenge(codeVerifier),
+      authorizationUrl: await startConnect({
+        tenantId: ctx.tenant.id, userId: ctx.userId, platform: req.body.platform, redirectTo: req.body.redirectTo,
+      }),
+    };
+  });
+
+  /** Make a link the client can open to connect their own accounts, no UniSocial login needed. */
+  app.post("/v1/tenants/:tenantId/connect-link", {
+    preHandler: app.authenticate,
+    schema: { params: TenantParams },
+  }, async (req) => {
+    const ctx = await tenantContext(req, req.params.tenantId, { minRole: "MANAGER" });
+    const from = req.headers.origin;
+    const origin = from && isWebUrl(from) ? new URL(from).origin : config.WEB_PUBLIC_URL;
+    const { token, expiresAt } = await createConnectLink({ tenantId: ctx.tenant.id, userId: ctx.userId, origin });
+    await audit({ action: "social.connect_link.create", tenantId: ctx.tenant.id, userId: ctx.userId });
+    return { url: `${origin}/connect/${token}`, expiresAt };
+  });
+
+  app.delete("/v1/tenants/:tenantId/connect-link", {
+    preHandler: app.authenticate,
+    schema: { params: TenantParams },
+  }, async (req, reply) => {
+    const ctx = await tenantContext(req, req.params.tenantId, { minRole: "MANAGER" });
+    await revokeConnectLink(ctx.tenant.id);
+    await audit({ action: "social.connect_link.revoke", tenantId: ctx.tenant.id, userId: ctx.userId });
+    return reply.status(204).send();
+  });
+
+  /** Public: what the client sees when they open their link. */
+  app.get("/v1/public/connect/:token", {
+    config: { rateLimit: { max: 60, timeWindow: "1 minute" } },
+    schema: { params: LinkParams },
+  }, async (req) => {
+    const { tenant } = await openLink(req.params.token);
+    const accounts = await prisma.socialAccount.findMany({
+      where: { tenantId: tenant.id, status: "CONNECTED" }, orderBy: { connectedAt: "asc" }, select: { platform: true, handle: true },
+    });
+    return { businessName: tenant.name, platforms: publicPlatforms(), accounts };
+  });
+
+  app.post("/v1/public/connect/:token", {
+    config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+    schema: { params: LinkParams, body: z.object({ platform: z.enum(SocialPlatform) }) },
+  }, async (req) => {
+    const { link, tenant } = await openLink(req.params.token);
+    if (!publicPlatforms().some((p) => p.platform === req.body.platform)) throw badRequest("That network isn't available yet");
+    return {
+      authorizationUrl: await startConnect({
+        tenantId: tenant.id, userId: link.userId, platform: req.body.platform, redirectTo: `${link.origin}/connect/${req.params.token}`,
       }),
     };
   });

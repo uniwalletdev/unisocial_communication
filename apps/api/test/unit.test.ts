@@ -42,7 +42,7 @@ describe("crypto", () => {
 
 describe("deployment config", () => {
   it("allows exact and wildcard CORS origins, ignoring trailing slashes", async () => {
-    const { corsOrigins } = await import("../src/app.js");
+    const { corsOrigins } = await import("../src/lib/origins.js");
     const [exact, wildcard] = corsOrigins("https://app.example.com/, https://*.vercel.app");
     expect(exact).toBe("https://app.example.com");
     expect(wildcard).toBeInstanceOf(RegExp);

@@ -81,6 +81,8 @@ function AccountsInner() {
         )}
       </Card>
 
+      {manage && <ConnectLink tenantId={tenant.id} name={tenant.name} />}
+
       {manage && (
         <Card title="Connect a platform">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -97,6 +99,49 @@ function AccountsInner() {
         </Card>
       )}
     </div>
+  );
+}
+
+function ConnectLink({ tenantId, name }: { tenantId: string; name: string }) {
+  const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(null);
+  const [notice, setNotice] = useState<{ kind: "error" | "success"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    setNotice(null);
+    try { await fn(); } catch (e) { setNotice({ kind: "error", text: errorText(e) }); } finally { setBusy(false); }
+  }
+  const create = () => run(async () => setLink(await api(`/v1/tenants/${tenantId}/connect-link`, { method: "POST" })));
+  const copy = () => run(async () => {
+    await navigator.clipboard.writeText(link!.url);
+    setNotice({ kind: "success", text: "Link copied" });
+  });
+  const cancel = () => run(async () => {
+    await api(`/v1/tenants/${tenantId}/connect-link`, { method: "DELETE" });
+    setLink(null);
+    setNotice({ kind: "success", text: "Any link you sent has stopped working" });
+  });
+
+  return (
+    <Card title="Let the client connect their own accounts">
+      <div className="space-y-3">
+        <p className="text-sm text-muted">Send {name} a private link. They approve access on the network&apos;s own page, so you never need their password. Anyone with the link can connect accounts here, so send it only to them.</p>
+        {notice && <Alert kind={notice.kind} onClose={() => setNotice(null)}>{notice.text}</Alert>}
+        {link && (
+          <div className="space-y-2">
+            <input readOnly value={link.url} aria-label="Connect link" onFocus={(e) => e.currentTarget.select()} className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-sm" />
+            <p className="text-xs text-muted">Works until {dateTime(link.expiresAt)}. Copy it now: it isn&apos;t shown again after you leave this page.</p>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {link && <Button size="sm" disabled={busy} onClick={copy}>Copy link</Button>}
+          <Button size="sm" variant={link ? "secondary" : "primary"} disabled={busy} onClick={create}>{link ? "Make a new link" : "Create link"}</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={cancel}>Cancel existing link</Button>
+        </div>
+        <p className="text-xs text-muted">Making a new link stops the old one working.</p>
+      </div>
+    </Card>
   );
 }
 
